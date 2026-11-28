@@ -270,12 +270,34 @@ export async function importWorkshopPackage(
     return { mapDef, assetCount: assetEntries.length };
 }
 
+/** Proof a map can be finished: a ranked input track the server replays before accepting it. */
+export interface PublishSolution {
+    marbleId: string;
+    /** `m3i1:` input track (src/game/ranked/input-track.ts). */
+    inputs: string;
+    claimedSteps: number;
+}
+
+export interface PublishedWorkshopLevel {
+    id: string;
+    shareUrl: string;
+    /** `pending` until a moderator approves it for the community listing. */
+    status: string;
+    verifiedTimeSec?: number;
+}
+
 /**
- * Optionally publish a map to the cloud backend (when VITE_MARBLES_API_URL
- * is configured and the player has opted into cloud sync) and get back a
- * shareable id/URL that others can import with.
+ * Publish a map to the cloud backend (needs VITE_MARBLES_API_URL and the
+ * player's cloud opt-in) with its solution. The server validates the map
+ * against map-schema.json, replays the solution in the headless sim (an
+ * unwinnable map is rejected), and queues it for moderation; it is playable
+ * by link (`?map=workshop:<id>`) straight away.
  */
-export async function publishWorkshopLevel(map: EditorMap): Promise<{ id: string; shareUrl: string }> {
+export async function publishWorkshopLevel(
+    map: EditorMap,
+    solution: PublishSolution,
+    meta: { title?: string; description?: string } = {},
+): Promise<PublishedWorkshopLevel> {
     if (!isCloudEnabled()) {
         throw new Error('Cloud publish requires cloud sync opt-in and VITE_MARBLES_API_URL to be configured');
     }
@@ -291,12 +313,39 @@ export async function publishWorkshopLevel(map: EditorMap): Promise<{ id: string
             Authorization: `Bearer ${deviceId}`,
             'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ mapJson: serializeMapJson(map) }),
+        body: JSON.stringify({
+            mapJson: serializeMapJson(map),
+            solution,
+            ...(meta.title ? { title: meta.title } : {}),
+            ...(meta.description ? { description: meta.description } : {}),
+        }),
     });
     if (!response.ok) {
-        throw new Error(`Publish failed: HTTP ${response.status}`);
+        throw new Error(`Publish failed: ${await publishErrorText(response)}`);
     }
     // Boundary: the workshop API's publish response.
-    const data = await response.json() as { id: string; shareUrl: string };
-    return { id: data.id, shareUrl: data.shareUrl };
+    const data = await response.json() as PublishedWorkshopLevel;
+    return {
+        id: data.id,
+        shareUrl: data.shareUrl,
+        status: data.status ?? 'pending',
+        ...(data.verifiedTimeSec !== undefined ? { verifiedTimeSec: data.verifiedTimeSec } : {}),
+    };
+}
+
+/** The API's error detail (422 lists schema errors or why the solution failed). */
+async function publishErrorText(response: { status: number; json?: () => Promise<unknown> }): Promise<string> {
+    try {
+        const body = await response.json?.() as { detail?: unknown } | undefined;
+        const d = body?.detail;
+        if (typeof d === 'string') return d;
+        if (d && typeof d === 'object') {
+            const { message, errors, reason } = d as { message?: unknown; errors?: unknown; reason?: unknown };
+            const first = Array.isArray(errors) ? `: ${String(errors[0])}` : reason ? `: ${String(reason)}` : '';
+            return `${String(message ?? 'rejected')}${first}`;
+        }
+    } catch {
+        // fall through to the status code
+    }
+    return `HTTP ${response.status}`;
 }

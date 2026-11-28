@@ -11,6 +11,8 @@ import {
     PRIMITIVE_TYPES, compilePrimitive, pointInBody, ZoneScope,
 } from '../../src/zone-setup/primitives.ts';
 import { JS_SIM_KERNELS, createWasmSimKernels } from '../../src/wasm-bridge.js';
+// The gameplay primitives are a lazy chunk; the compile tests call it directly.
+import '../../src/zone-setup/gameplay-primitives.ts';
 import { loadMarblePhysicsWasmForNode } from '../../server/wasm-kernels.mjs';
 import { PRIMITIVE_ZONE_TYPES } from '../../src/levels/map-normalize.js';
 import { quatRotateVec3 } from '../../src/math.ts';

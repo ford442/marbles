@@ -105,11 +105,13 @@ function testWorkshopStoreCrud() {
     assert.equal(storage.has(WORKSHOP_STORAGE_KEY), true);
 }
 
+const SOLUTION = { marbleId: 'classic_red', inputs: 'm3i1:AAAA', claimedSteps: 120 };
+
 async function testPublishRequiresCloudOptIn() {
     resetStorage();
     globalThis.__MARbles_TEST_API_URL__ = '';
     const map = createEmptyMap();
-    await assert.rejects(() => publishWorkshopLevel(serializeMap(map)), /opt-in/);
+    await assert.rejects(() => publishWorkshopLevel(serializeMap(map), SOLUTION), /opt-in/);
 }
 
 async function testPublishPostsToConfiguredApi() {
@@ -124,14 +126,23 @@ async function testPublishPostsToConfiguredApi() {
         capturedBody = JSON.parse(options.body);
         assert.equal(url, 'http://localhost:7860/v1/marbles/workshop');
         assert.equal(options.headers.Authorization, 'Bearer 11111111-2222-4333-8444-555555555555');
-        return { ok: true, json: async () => ({ id: 'abc123', shareUrl: 'http://localhost:7860/w/abc123' }) };
+        return { ok: true, json: async () => ({ id: 'abc123', shareUrl: 'http://localhost:7860/w/abc123', status: 'pending', verifiedTimeSec: 2 }) };
     };
 
     const map = createEmptyMap();
-    const result = await publishWorkshopLevel(serializeMap(map));
+    const result = await publishWorkshopLevel(serializeMap(map), SOLUTION, { title: 'My map' });
     assert.equal(result.id, 'abc123');
     assert.equal(result.shareUrl, 'http://localhost:7860/w/abc123');
+    assert.equal(result.status, 'pending');
     assert.ok(capturedBody.mapJson.includes('"zones"'));
+    assert.deepEqual(capturedBody.solution, SOLUTION, 'the solution travels with the map');
+    assert.equal(capturedBody.title, 'My map');
+
+    globalThis.fetch = async () => ({
+        ok: false, status: 422,
+        json: async () => ({ detail: { message: 'Solution did not finish', reason: 'did-not-finish: input ran out after 90 steps' } }),
+    });
+    await assert.rejects(() => publishWorkshopLevel(serializeMap(map), SOLUTION), /Solution did not finish: did-not-finish/);
 }
 
 testZipRoundTrip();

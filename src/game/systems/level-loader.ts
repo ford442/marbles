@@ -7,6 +7,10 @@ import type { MarbleRegistry } from './marble-registry.js';
 export interface LevelStartOptions {
     startAtMs?: number;
     seed?: number;
+    /** Force (true) or forbid (false) a ranked run; default: `isRankedRequested()`. */
+    ranked?: boolean;
+    /** Ranked run that records its input track but doesn't submit it (editor playtest). */
+    rankedSubmit?: boolean;
 }
 
 /**

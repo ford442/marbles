@@ -63,7 +63,15 @@ try {
         }), levelId);
         const active = await page.evaluate(() => Boolean(window.game.rankedRun?.active));
         if (!active) throw new Error(`${levelId}: the level did not start a ranked run`);
-        await page.waitForFunction(() => window.__marblesRanked?.result, null, { timeout: 120000 });
+        // Software-rendered CI browsers can run well below real time (the clock
+        // drops time past 5 steps a frame), so allow ~20 steps per wall second.
+        const timeout = 60000 + Math.ceil(steps.length / 20) * 1000;
+        try {
+            await page.waitForFunction(() => window.__marblesRanked?.result, null, { timeout });
+        } catch (err) {
+            const at = await page.evaluate(() => ({ steps: window.game.rankedRun?.sim?.steps, done: window.game.rankedRun?.sim?.done }));
+            throw new Error(`${levelId}: no finish after ${timeout / 1000} s (run at step ${at.steps} of ${steps.length}, done=${at.done})`, { cause: err });
+        }
         const browserRun = await page.evaluate(() => window.__marblesRanked);
         const server = await verifyRun({ map, marbleId: REF.id, inputs: browserRun.inputs, claimedSteps: browserRun.steps, levelId });
         const ok = server.ok && server.steps === browserRun.steps && server.worldHash.join() === browserRun.worldHash.join();

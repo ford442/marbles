@@ -28,7 +28,6 @@ import { registerServiceWorker } from './pwa/register-sw.ts';
 import { initInstallPrompt } from './pwa/install-prompt.js';
 import { importSharedWorkshopLevel } from './pwa/share-target.ts';
 import { applyLaunchShortcut } from './pwa/shortcuts.ts';
-import { applyLaunchLink } from './levels/launch-link.ts';
 import { CampaignProgress } from './game/systems/campaign-progress.ts';
 import { GhostReplay } from './game/systems/ghost-replay.ts';
 import { CloudClient } from './game/network/cloud-client.ts';
@@ -162,7 +161,10 @@ window.game = game;
     await game.init();
     window.gameReady = true;
     applyLaunchShortcut(game);
-    await applyLaunchLink(game);
+    // `?map=<levelId>` / `?map=workshop:<id>` (lazy: most launches have no link).
+    if (new URLSearchParams(window.location.search).has('map')) {
+        await (await import('./levels/launch-link.ts')).applyLaunchLink(game);
+    }
 })().catch(err => {
     console.error('[FATAL] Game initialization failed:', err)
     const loading = document.getElementById('loading')

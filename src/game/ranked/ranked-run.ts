@@ -94,6 +94,22 @@ export interface RankedRunOptions {
     marbleId: string;
     /** Leaderboard ghosts to race (0 = none). */
     ghosts?: number;
+    /**
+     * Submit the finished run to the API (default). Editor playtests record
+     * the track as the map's publish solution instead.
+     */
+    submit?: boolean;
+}
+
+/** `marbles:ranked-result` event detail. */
+export interface RankedResultDetail {
+    levelId: string;
+    steps: number;
+    timeSec: number;
+    marbleId: string;
+    /** The run's `m3i1:` input track. */
+    inputs: string;
+    result: RunResult | null;
 }
 
 interface GhostView extends RaceGhost {
@@ -127,6 +143,7 @@ export class RankedRun implements RankedRunHandle {
     readonly recorder: InputTrackRecorder;
     readonly kernels: SimKernels;
     readonly marbleId: string;
+    readonly submitToApi: boolean;
     /** Game-side writes the read-only proxies dropped (diagnostics). */
     readonly dropped = { count: 0 };
     active = true;
@@ -144,8 +161,9 @@ export class RankedRun implements RankedRunHandle {
     /** `?rankedScript=1`: tests drive steps through `globalThis.__marblesRankedInput`. */
     private readonly scripted: boolean;
 
-    constructor(game: RankedGameHost, level: RuntimeLevel, levelId: string, world: RunWorld, marbleId: string) {
+    constructor(game: RankedGameHost, level: RuntimeLevel, levelId: string, world: RunWorld, marbleId: string, submitToApi = true) {
         this.game = game;
+        this.submitToApi = submitToApi;
         this.level = level;
         this.levelId = levelId;
         this.world = world;
@@ -274,8 +292,10 @@ export class RankedRun implements RankedRunHandle {
             levelId: this.levelId, steps: this.sim.steps, timeSec: this.sim.timeSec, inputs,
             worldHash: this.world.worldHash, kernels: this.kernels.backend, droppedWrites: this.dropped.count, result: null,
         };
-        let result: RunResult;
-        if (!def) {
+        let result: RunResult | null;
+        if (!this.submitToApi) {
+            result = null;
+        } else if (!def) {
             result = { status: 'error', reason: 'This level has no map definition to rank against.' };
         } else {
             const { submitRun } = await import('../network/ranked-api.ts');
@@ -285,15 +305,20 @@ export class RankedRun implements RankedRunHandle {
             });
         }
         this.result = result;
-        (debug.__marblesRanked as { result: RunResult | null }).result = result;
+        (debug.__marblesRanked as { result: RunResult | { status: 'recorded' } }).result = result ?? { status: 'recorded' };
+        const detail: RankedResultDetail = {
+            levelId: this.levelId, steps: this.sim.steps, timeSec: this.sim.timeSec, marbleId: this.marbleId, inputs, result,
+        };
+        window.dispatchEvent(new CustomEvent('marbles:ranked-result', { detail }));
+        if (!result) {
+            this.game.showTrickMessage?.(`Solution recorded: ${this.sim.timeSec.toFixed(2)}s`, '#7fffd4');
+            return;
+        }
         const message = result.status === 'verified'
             ? `Verified ${result.timeSec?.toFixed(2) ?? this.sim.timeSec.toFixed(2)}s${result.rank ? ` — #${result.rank}` : ''}`
             : result.status === 'pending' ? 'Run saved — verification pending'
                 : `Not ranked: ${result.reason ?? result.status}`;
         this.game.showTrickMessage?.(message, result.status === 'verified' ? '#7fffd4' : '#ffb347');
-        window.dispatchEvent(new CustomEvent('marbles:ranked-result', {
-            detail: { levelId: this.levelId, steps: this.sim.steps, timeSec: this.sim.timeSec, result },
-        }));
     }
 
     async loadGhosts(count: number): Promise<void> {
@@ -384,7 +409,7 @@ export async function startRankedRun(
         game.showTrickMessage?.('This level can’t be ranked yet', '#ffb347');
         return null;
     }
-    const run = new RankedRun(game, level, levelId, world, info.id);
+    const run = new RankedRun(game, level, levelId, world, info.id, options.submit ?? true);
     run.bind();
     void run.loadGhosts(options.ghosts ?? 0);
     console.info(`[RANKED] ${levelId}: ${info.id}, ${kernels.backend} kernels, world ${world.worldHash.join(':')}`);

@@ -82,7 +82,7 @@ export class InitLevelLoader {
         console.log('[LEVEL] Cleared previous level')
         // Ranked runs (src/game/ranked/): single-player, main-thread, no rivals,
         // abilities off — only what the server can replay from the input track.
-        const ranked = isRankedRequested() && !this.game.multiplayerMode && !this.game.network?.room
+        const ranked = (options.ranked ?? isRankedRequested()) && !this.game.multiplayerMode && !this.game.network?.room
         const rapierMode = await activatePhysicsBackendForLevel(this.game, levelId, { rankedMode: ranked })
         console.log(`[LEVEL] Physics backend: ${rapierMode}`)
         this.game.perfMonitor?.resetLevel(levelId)
@@ -166,7 +166,11 @@ export class InitLevelLoader {
                 /** @type {import('../game/ranked/ranked-run.ts').RankedGameHost} */ (/** @type {unknown} */ (this.game)),
                 level,
                 levelId,
-                { marbleId: this.game.levelLoader.marbleRegistry.getSelectedMarbleId(), ghosts: raceGhostCount() },
+                {
+                    marbleId: this.game.levelLoader.marbleRegistry.getSelectedMarbleId(),
+                    ghosts: options.rankedSubmit === false ? 0 : raceGhostCount(),
+                    submit: options.rankedSubmit !== false,
+                },
             )
             // A level that can't be ranked plays normally, with its own abilities.
             if (!this.game.rankedRun) this.game.abilitySystem?.applyLevelMask(level.abilities)
