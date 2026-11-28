@@ -131,3 +131,25 @@ jobs:
 
       - name: E2E gameplay actions (every ability / menu action on a live level)
         run: BASE_URL=http://127.0.0.1:5173/ npm run test:e2e:actions
+
+  # FastAPI backend (backend/storage): MemoryStorage + a Python fake of the
+  # Node ghost verifier, so no GCP credentials or npm install are needed.
+  backend-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt pytest httpx
+
+      - name: Backend API tests
+        run: python -m pytest backend/tests tests/test_marbles_api.py -q

@@ -1,13 +1,16 @@
 # Health Check Routes
 from fastapi import APIRouter
 from ..services.index import health_check
+from ..stores import get_storage
 
 router = APIRouter()
 
 
 @router.get("/")
 def home():
-    return {"status": "online", "provider": "Google Cloud Storage"}
+    store = get_storage()
+    provider = "Google Cloud Storage" if store.kind == "gcs" else "Memory (MARBLES_STORAGE=memory)"
+    return {"status": "online", "provider": provider}
 
 
 @router.get("/api/health")

@@ -4,32 +4,30 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .config import ALLOWED_ORIGINS, ENABLE_LEGACY_MUSIC_API
-from .client import get_gcs_client, gcs_client, bucket
+from .config import ALLOWED_ORIGINS, ENABLE_LEGACY_MUSIC_API, get_settings
 from .io import shutdown_executor
 from .routes import (
-    admin_router,
-    songs_router,
-    samples_router,
-    music_router,
-    shaders_router,
-    storage_router,
     health_router,
+    legacy_routers,
+    marbles_admin_router,
     marbles_router,
 )
+from .stores import get_storage
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan handler - initialize GCS on startup."""
-    from .config import BUCKET_NAME
-    global gcs_client, bucket
-    try:
-        gcs_client = get_gcs_client()
-        bucket = gcs_client.bucket(BUCKET_NAME)
-        print(f"--- GCS CONNECTED: {BUCKET_NAME} ---")
-    except Exception as e:
-        print(f"!!! GCS CONNECTION FAILED: {e}")
+    """Application lifespan handler - validate settings, select storage."""
+    settings = get_settings()  # raises on invalid env (rate limits, MARBLES_STORAGE, ...)
+    store = get_storage()  # prints the "--- STORAGE: ... ---" line
+    if store.kind == "gcs":
+        try:
+            store.bucket
+            print(f"--- GCS CONNECTED: {settings.bucket_name} ---")
+        except Exception as e:
+            print(f"!!! GCS CONNECTION FAILED: {e}")
+    if not settings.admin_token:
+        print("--- MARBLES ADMIN API DISABLED (MARBLES_ADMIN_TOKEN unset) ---")
     yield
     shutdown_executor()
 
@@ -38,7 +36,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title="Marbles Storage API",
-    description="Marbles 3D cloud progress and ghost leaderboards. "
+    description="Marbles 3D cloud progress, verified runs, leaderboards, workshop and seasons. "
     "Legacy music/sequencer routes are optional (ENABLE_LEGACY_MUSIC_API).",
 )
 
@@ -57,15 +55,12 @@ app.include_router(health_router)
 
 # Marbles game cloud API (primary product surface)
 app.include_router(marbles_router)
+app.include_router(marbles_admin_router)
 
 if ENABLE_LEGACY_MUSIC_API:
-    # Archived sequencer / music tool routes
-    app.include_router(admin_router)
-    app.include_router(songs_router)
-    app.include_router(samples_router)
-    app.include_router(music_router)
-    app.include_router(shaders_router)
-    app.include_router(storage_router)
+    # Archived sequencer / music tool routes (need GCS + python-multipart)
+    for legacy_router in legacy_routers():
+        app.include_router(legacy_router)
 
 
 if __name__ == "__main__":
