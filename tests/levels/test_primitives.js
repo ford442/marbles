@@ -10,6 +10,8 @@ import path from 'node:path';
 import {
     PRIMITIVE_TYPES, compilePrimitive, pointInBody, ZoneScope,
 } from '../../src/zone-setup/primitives.ts';
+import { JS_SIM_KERNELS, createWasmSimKernels } from '../../src/wasm-bridge.js';
+import { loadMarblePhysicsWasmForNode } from '../../server/wasm-kernels.mjs';
 import { PRIMITIVE_ZONE_TYPES } from '../../src/levels/map-normalize.js';
 import { quatRotateVec3 } from '../../src/math.ts';
 import { ROOT } from './level-sources.js';
@@ -25,7 +27,9 @@ const vecClose = (v, w, eps = 1e-6) => close(v.x, w.x, eps) && close(v.y, w.y, e
 const sorted = (xs) => [...xs].sort();
 assert.deepEqual(sorted(PRIMITIVE_ZONE_TYPES), sorted(PRIMITIVE_TYPES), 'map-normalize.js PRIMITIVE_ZONE_TYPES');
 const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'schemas', 'map-schema.json'), 'utf8'));
-for (const t of PRIMITIVE_TYPES) assert.ok(schema.definitions[`${t}Zone`], `map-schema.json defines ${t}Zone`);
+// boost_pad → boostPadZone
+const defName = (t) => `${t.replace(/_(\w)/g, (_m, c) => c.toUpperCase())}Zone`;
+for (const t of PRIMITIVE_TYPES) assert.ok(schema.definitions[defName(t)], `map-schema.json defines ${defName(t)}`);
 const py = fs.readFileSync(path.join(ROOT, 'backend', 'storage', 'services', 'map_validation.py'), 'utf8');
 const pyTypes = [...(py.match(/PRIMITIVE_ZONE_TYPES = frozenset\(\{([^}]*)\}\)/)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1]);
 assert.deepEqual(sorted(pyTypes), sorted(PRIMITIVE_TYPES), 'map_validation.py PRIMITIVE_ZONE_TYPES');
@@ -106,6 +110,142 @@ for (const t of PRIMITIVE_TYPES) assert.ok(handlers.includes(t), `zone-handlers.
         rb.p.x = 0; scope.tick(host, 1 / 60);
         assert.ok(close(rb.v.y, on === 'enter' ? 10 : 15), `${on}: re-entering fires again`);
     }
+}
+
+// ── Gameplay primitives: boost_pad, teleporter, magnet, rail ────────────────
+/** A body that integrates impulses on a 2 kg marble; teleports via setTranslation. */
+const marbleBody = (p, v = { x: 0, y: 0, z: 0 }) => ({
+    p, v,
+    translation: () => ({ ...p }), linvel: () => ({ ...v }), mass: () => 2,
+    setLinvel(n) { Object.assign(v, n); },
+    setAngvel() {},
+    setTranslation(t) { Object.assign(p, t); },
+    applyImpulse(i) { v.x += i.x / 2; v.y += i.y / 2; v.z += i.z / 2; },
+    setNextKinematicTranslation() {}, setNextKinematicRotation() {},
+});
+const scopeWith = (zone) => {
+    const scope = new ZoneScope();
+    const c = compilePrimitive(zone);
+    scope.addEffect(c.effect);
+    return { scope, c };
+};
+const wasmInstance = await loadMarblePhysicsWasmForNode();
+assert.ok(wasmInstance, 'public/wasm/marble_physics.wasm loads under Node (the verifier needs it)');
+const KERNEL_SETS = [JS_SIM_KERNELS, createWasmSimKernels(wasmInstance)];
+assert.deepEqual(KERNEL_SETS.map((k) => k.backend), ['js', 'wasm']);
+
+{
+    // Pad yawed 90°: its local +Z push points along world +X.
+    const { scope, c } = scopeWith({ type: 'boost_pad', pos: [0, 0, 0], rot: { yawDeg: 90 }, strength: 12, cooldown: 1 });
+    assert.equal(c.body.kind, 'sensor');
+    assert.ok(vecClose(c.effect.dv, { x: 12, y: 0, z: 0 }, 1e-9), `pad pushes along its yawed +Z (got ${JSON.stringify(c.effect.dv)})`);
+    assert.ok(pointInBody(c.effect.volume, { x: 0, y: 0.6, z: 0 }), 'a resting marble centre (r ≈ 0.5) is inside the pad volume');
+    assert.ok(!pointInBody(c.effect.volume, { x: 0, y: 1.3, z: 0 }), 'reach ends 1.2 m above the pad');
+    const rb = marbleBody({ x: 0, y: 0.5, z: 0 });
+    const host = { marbles: [{ rigidBody: rb }] };
+    scope.tick(host, 1 / 60);
+    assert.ok(close(rb.v.x, 12), 'Δv is mass-independent');
+    for (let i = 0; i < 30; i++) scope.tick(host, 1 / 60);
+    assert.ok(close(rb.v.x, 12), 'cooldown holds while the marble stays on the pad');
+    for (let i = 0; i < 40; i++) scope.tick(host, 1 / 60);
+    assert.ok(close(rb.v.x, 24), 'fires again once the cooldown has passed');
+    assert.equal(c.visuals.length, 1, 'pad renders');
+}
+
+{
+    const { scope } = scopeWith({ type: 'teleporter', pos: [0, 1, 0], exit: [20, 5, 0], twoWay: true });
+    const rb = marbleBody({ x: 0, y: 1, z: 0 }, { x: 3, y: 0, z: 0 });
+    const host = { marbles: [{ rigidBody: rb }] };
+    scope.tick(host, 1 / 60);
+    assert.ok(vecClose(rb.p, { x: 20, y: 5, z: 0 }), 'entering A lands at the exit');
+    assert.ok(close(rb.v.x, 3), 'keeps velocity by default');
+    scope.tick(host, 1 / 60);
+    assert.ok(vecClose(rb.p, { x: 20, y: 5, z: 0 }), 'arriving in B does not bounce straight back');
+    rb.p.x = 30; scope.tick(host, 1 / 60);
+    rb.p.x = 20; scope.tick(host, 1 / 60);
+    assert.ok(vecClose(rb.p, { x: 0, y: 1, z: 0 }), 'twoWay: re-entering B returns to A');
+
+    const oneWay = scopeWith({ type: 'teleporter', pos: [0, 1, 0], exit: [20, 5, 0], keepVelocity: false, exitVelocity: [0, 0, 4] });
+    const rb2 = marbleBody({ x: 20, y: 5, z: 0 }, { x: 9, y: 0, z: 0 });
+    oneWay.scope.tick({ marbles: [{ rigidBody: rb2 }] }, 1 / 60);
+    assert.ok(vecClose(rb2.p, { x: 20, y: 5, z: 0 }), 'one-way: the exit is not an entrance');
+    rb2.p.x = 0; rb2.p.y = 1;
+    oneWay.scope.tick({ marbles: [{ rigidBody: rb2 }] }, 1 / 60);
+    assert.ok(vecClose(rb2.v, { x: 0, y: 0, z: 4 }), 'keepVelocity: false sets exitVelocity');
+}
+
+for (const kernels of KERNEL_SETS) {
+    const tag = `[${kernels.backend}]`;
+    {
+        const { scope } = scopeWith({ type: 'magnet', pos: [0, 0, 0], strength: 40, radius: 6 });
+        const rb = marbleBody({ x: 2, y: 0, z: 0 });
+        const host = { marbles: [{ rigidBody: rb }], simKernels: kernels };
+        scope.tick(host, 0.5);
+        // 40 / 2² = 10 m/s² toward the core for 0.5 s.
+        assert.ok(close(rb.v.x, -5, 1e-4) && close(rb.v.y, 0) && close(rb.v.z, 0), `${tag} magnet pulls toward its core (got ${JSON.stringify(rb.v)})`);
+        const far = marbleBody({ x: 7, y: 0, z: 0 });
+        scope.tick({ marbles: [{ rigidBody: far }], simKernels: kernels }, 0.5);
+        assert.ok(vecClose(far.v, { x: 0, y: 0, z: 0 }), `${tag} no force beyond radius`);
+        const repel = scopeWith({ type: 'magnet', pos: [0, 0, 0], strength: -40 });
+        const rb2 = marbleBody({ x: 0, y: 0, z: 2 });
+        repel.scope.tick({ marbles: [{ rigidBody: rb2 }], simKernels: kernels }, 0.5);
+        assert.ok(rb2.v.z > 4.9, `${tag} negative strength repels`);
+    }
+    {
+        const { scope, c } = scopeWith({ type: 'rail', path: [[0, 2, 0], [0, 2, 10], [10, 2, 10]], stiffness: 50, damping: 0, speed: 6, drive: 20 });
+        assert.equal(c.visuals.length, 2, 'one rail segment visual per path span');
+        const rb = marbleBody({ x: 0.5, y: 2, z: 5 });
+        scope.tick({ marbles: [{ rigidBody: rb }], simKernels: kernels }, 0.1);
+        // Spring: 50 · 0.5 m toward the rail for 0.1 s = 2.5 m/s in −x; drive: +z.
+        assert.ok(close(rb.v.x, -2.5, 1e-4), `${tag} spring pulls onto the rail (got ${rb.v.x})`);
+        assert.ok(close(rb.v.z, 2, 1e-4), `${tag} drive accelerates along the segment (got ${rb.v.z})`);
+        const fast = marbleBody({ x: 0, y: 2, z: 5 }, { x: 0, y: 0, z: 8 });
+        scope.tick({ marbles: [{ rigidBody: fast }], simKernels: kernels }, 0.1);
+        assert.ok(close(fast.v.z, 8, 1e-4), `${tag} no drive above the rail speed`);
+        const end = marbleBody({ x: 10.3, y: 2, z: 10 });
+        scope.tick({ marbles: [{ rigidBody: end }], simKernels: kernels }, 0.1);
+        assert.ok(vecClose(end.v, { x: 0, y: 0, z: 0 }), `${tag} released past the end of the rail`);
+        const away = marbleBody({ x: 3, y: 2, z: 5 });
+        scope.tick({ marbles: [{ rigidBody: away }], simKernels: kernels }, 0.1);
+        assert.ok(vecClose(away.v, { x: 0, y: 0, z: 0 }), `${tag} not captured beyond radius`);
+    }
+}
+
+// ── End to end: gameplay primitives in a headless v2 map ────────────────────
+{
+    const map = {
+        schemaVersion: 2, id: 'gameplay_primitives', name: 'Gameplay primitives', version: '1.0.0',
+        spawn: [0, 1.5, 0],
+        goal: { pos: [0, 1, 60], size: [6, 3, 4] },
+        camera: { mode: 'follow' },
+        zones: [
+            { type: 'box', pos: [0, -0.25, 20], size: [10, 0.5, 44] },
+            { type: 'boost_pad', pos: [0, 0, 4], strength: 14 },
+            { type: 'teleporter', pos: [0, 1, 30], exit: [0, 2, 52], size: [6, 2, 2] },
+            { type: 'box', pos: [0, -0.25, 58], size: [10, 0.5, 14] },
+            { type: 'magnet', pos: [0, 0.5, 62], strength: 8, radius: 10 },
+            { type: 'rail', path: [[20, 3, 0], [20, 3, 10]] },
+        ],
+    };
+    const level = mapToRuntimeLevel(map, 'json');
+    const game = await buildHeadlessLevel(level);
+    assert.equal(game.zoneScope.effects.length, 4, 'one effect per gameplay primitive');
+    const rb = game.world.createRigidBody((await import('@dimforge/rapier3d-compat')).default.RigidBodyDesc.dynamic().setTranslation(0, 0.5, 2).setCcdEnabled(true));
+    const RAPIER = (await import('@dimforge/rapier3d-compat')).default;
+    game.world.createCollider(RAPIER.ColliderDesc.ball(0.5).setDensity(1.5).setFriction(0.015).setRestitution(0.8), rb);
+    game.marbles.push({ rigidBody: rb, initialPos: { x: 0, y: 0.5, z: 2 }, respawnPos: { x: 0, y: 0.5, z: 2 }, radius: 0.5 });
+    rb.setLinvel({ x: 0, y: 0, z: 3 }, true);
+    let maxZ = 0;
+    let reached = false;
+    stepHeadless(game, 600, {
+        afterStep: () => {
+            const p = rb.translation();
+            maxZ = Math.max(maxZ, p.z);
+            reached = p.z > 57 && p.z < 63 && p.y > 0 && p.y < 3;
+            return reached;
+        },
+    });
+    assert.ok(reached, `pad → portal → magnet carries the marble to the goal (max z ${maxZ.toFixed(1)})`);
 }
 
 // ── ZoneScope: drives kinematics from sim time, pauses, disposes everything ─

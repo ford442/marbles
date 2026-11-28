@@ -29,9 +29,11 @@ export type MapMetaPatch = {
 
 /**
  * The placement vectors any zone may carry: `pos`, a ramp's `from` / `to`,
- * a mover's `path`; each `[x, y, z]` or {x, y, z}.
+ * a mover's or rail's `path`, a teleporter's `exit`; each `[x, y, z]` or {x, y, z}.
  */
-type ZoneVectors = { pos?: MapVec3Input; from?: MapVec3Input; to?: MapVec3Input; path?: MapVec3Input[] };
+type ZoneVectors = {
+    pos?: MapVec3Input; from?: MapVec3Input; to?: MapVec3Input; exit?: MapVec3Input; path?: MapVec3Input[];
+};
 
 export function placeZone(map: EditorMap, zone: NormalizedZoneDefinition): number {
     // v2 primitives need a v2 map (map-rules.js semanticChecks).
@@ -58,9 +60,9 @@ export function moveZonesAt(map: EditorMap, indices: number[], delta: Vec3Delta)
     for (const i of indices) {
         const zone: ZoneVectors | undefined = map.zones[i];
         if (!zone) continue;
-        // v2 primitives place by pos, from/to (ramp) or path (mover); vec3s
-        // may be [x, y, z] arrays or {x, y, z} objects.
-        for (const v of [zone.pos, zone.from, zone.to, ...(zone.path || [])]) {
+        // v2 primitives place by pos, from/to (ramp), path (mover, rail) or
+        // pos + exit (teleporter); vec3s may be [x, y, z] arrays or {x, y, z} objects.
+        for (const v of [zone.pos, zone.from, zone.to, zone.exit, ...(zone.path || [])]) {
             if (v) translateVec3(v, delta);
         }
     }
@@ -78,6 +80,14 @@ export function rotateZonesAt(map: EditorMap, indices: number[], deltaRad: numbe
             if (zone.type === 'ramp') {
                 // A ramp's orientation is its from → to line: swing `to` about `from`.
                 rotateAboutY(zone.to, zone.from, deltaRad);
+            } else if (zone.type === 'teleporter') {
+                // Portals are axis-aligned volumes: swing the exit about the entrance.
+                rotateAboutY(zone.exit, zone.pos, deltaRad);
+            } else if (zone.type === 'rail') {
+                const [first, ...rest] = zone.path;
+                if (first) for (const v of rest) rotateAboutY(v, first, deltaRad);
+            } else if (zone.type === 'magnet') {
+                // Radially symmetric: nothing to rotate (and the schema has no `rot`).
             } else {
                 const yawDeg = ((zone.rot?.yawDeg || 0) + (deltaRad * 180) / Math.PI) % 360;
                 zone.rot = { ...zone.rot, yawDeg: Math.round(yawDeg * 1000) / 1000 };
@@ -90,7 +100,7 @@ export function rotateZonesAt(map: EditorMap, indices: number[], deltaRad: numbe
 
 /**
  * Where a zone sits for picking / the inspector: `pos`, a ramp's `from`, or a
- * mover's first path point, as {x, y, z}.
+ * mover's / rail's first path point, as {x, y, z}.
  */
 export function zoneAnchor(zone: ZoneVectors | null | undefined): MapVec3 {
     const v = zone?.pos ?? zone?.from ?? zone?.path?.[0];

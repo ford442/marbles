@@ -24,10 +24,11 @@
  * Kept in sync with primitives.ts PRIMITIVE_TYPES (asserted by tests/levels/).
  * @type {ReadonlySet<string>}
  */
-export const PRIMITIVE_ZONE_TYPES = new Set(['box', 'ramp', 'mover', 'spinner', 'trigger']);
+export const PRIMITIVE_ZONE_TYPES = new Set(['box', 'ramp', 'mover', 'spinner', 'trigger', 'boost_pad', 'teleporter', 'magnet', 'rail']);
 
 /**
- * A closed v2 primitive (box/ramp/mover/spinner/trigger) rather than a stamp.
+ * A closed v2 primitive (box/ramp/mover/spinner/trigger/boost_pad/teleporter/
+ * magnet/rail) rather than a stamp.
  * @param {{ type: string }} zone
  * @returns {zone is PrimitiveZoneDefinition}
  */

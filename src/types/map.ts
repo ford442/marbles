@@ -8,22 +8,26 @@
  * it does not re-declare any authored field.
  */
 import type {
+    BoostPadZone,
     BoxZone,
     Color,
+    MagnetZone,
     MapSchema,
     MoverZone,
     PositiveVec3,
+    RailZone,
     RampZone,
     Rotation,
     SpinnerZone,
     StampZone,
+    TeleporterZone,
     TriggerZone,
     Vec3,
     Zone,
 } from './generated/map-schema.ts';
 
 export type {
-    BoxZone, MoverZone, RampZone, SpinnerZone, StampZone, TriggerZone,
+    BoostPadZone, BoxZone, MagnetZone, MoverZone, RailZone, RampZone, SpinnerZone, StampZone, TeleporterZone, TriggerZone,
 } from './generated/map-schema.ts';
 
 /** `T` without its string/number index signature (keeps only declared keys). */
@@ -73,7 +77,9 @@ export type AxisRange = MapGoalDefinition['range'];
 
 /** One authored zone: a closed v2 primitive (by `type`) or an open stamp zone. */
 export type MapZoneDefinition = Zone;
-export type PrimitiveZoneDefinition = BoxZone | RampZone | MoverZone | SpinnerZone | TriggerZone;
+export type PrimitiveZoneDefinition =
+    | BoxZone | RampZone | MoverZone | SpinnerZone | TriggerZone
+    | BoostPadZone | TeleporterZone | MagnetZone | RailZone;
 
 /** An authored map file, exactly as the schema allows it. */
 export type MapDefinition = MapSchema;
