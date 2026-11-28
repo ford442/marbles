@@ -1,4 +1,4 @@
-import { DEFAULT_MSAA_SAMPLE_COUNT, getPostFxQualityFlags, getShadowQualityConfig } from '../rendering-defaults.js';
+import { getAntiAliasingProfile, getPostFxQualityFlags, getShadowQualityConfig } from '../rendering-defaults.js';
 import { getBloomQualityConfig, getSsaoQualityConfig, getVignetteConfig, getColorGradingConfig, getEnvironmentColorGradingPreset, getFogQualityConfig, getEnvironmentFogPreset } from '../rendering/post-fx-presets.js';
 import { buildEnvironmentLighting, destroyEnvironmentWithCubemaps, upgradeEnvironmentWithCubemap, getEnvironmentPreset } from '../rendering/environment.ts';
 import { CUBEMAP_QUALITY_LEVELS} from '../rendering/environment.ts';
@@ -36,7 +36,8 @@ export class ZoneSetupEnvironment {
 
     setupPostProcessing(): void {
         const quality = this.game.settings?.graphics?.quality || 'medium';
-        const { taaEnabled, motionBlurEnabled, ssrEnabled } = getPostFxQualityFlags(quality)
+        const { motionBlurEnabled, ssrEnabled } = getPostFxQualityFlags(quality)
+        const antiAliasing = getAntiAliasingProfile(quality)
 
         // Bloom — resolution, strength, and quality scale with the quality tier
         try {
@@ -54,20 +55,14 @@ export class ZoneSetupEnvironment {
 
         // MSAA is disabled when TAA is active to avoid stacking both techniques.
         try {
-            this.game.view.setMultiSampleAntiAliasingOptions({ enabled: !taaEnabled, sampleCount: DEFAULT_MSAA_SAMPLE_COUNT })
+            this.game.view.setMultiSampleAntiAliasingOptions(antiAliasing.msaa)
         } catch (e) {
             console.warn('[POST] MSAA setup failed:', e)
         }
 
         // TAA - temporal anti-aliasing reduces edge shimmering during motion
         try {
-            this.game.view.setTemporalAntiAliasingOptions({
-                enabled: taaEnabled,
-                // filterWidth: width of the temporal filter kernel; higher = softer but more stable
-                filterWidth: 2.0,
-                feedback: 0.85,
-                jitterSpread: 0.75,
-            })
+            this.game.view.setTemporalAntiAliasingOptions(antiAliasing.taa)
         } catch (e) {
             console.warn('[POST] TAA setup failed:', e)
         }

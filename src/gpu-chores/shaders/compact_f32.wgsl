@@ -1,5 +1,8 @@
 // gpu-chores: stable stream compaction via block-local prefix sum.
 //
+// Keeps `flags[i] >= threshold` by default, or `flags[i] < threshold` with
+// `keepBelow` (e.g. "points within radius" over a squared-distance buffer).
+//
 // Pass 1 (`block_scan`)   per-64-element exclusive scan of the 0/1 predicate,
 //                         writing local offsets plus one block total.
 // Pass 2 (`scan_blocks`)  exclusive scan of the block totals (single workgroup).
@@ -12,7 +15,7 @@ struct CompactParams {
     count: u32,      // elements in `flags`
     blockCount: u32, // ceil(count / 64)
     threshold: f32,
-    _pad: u32,
+    keepBelow: u32,  // 0: keep flags >= threshold; 1: keep flags < threshold
 };
 
 @group(0) @binding(0) var<storage, read> flags: array<f32>;
@@ -25,7 +28,8 @@ var<workgroup> scratch: array<u32, 64>;
 
 fn predicate(i: u32) -> u32 {
     if (i >= params.count) { return 0u; }
-    if (flags[i] >= params.threshold) { return 1u; }
+    let above = flags[i] >= params.threshold;
+    if (above != (params.keepBelow == 1u)) { return 1u; }
     return 0u;
 }
 
@@ -85,7 +89,6 @@ fn scatter(
     @builtin(global_invocation_id) gid: vec3<u32>,
     @builtin(workgroup_id) wid: vec3<u32>,
 ) {
-    if (gid.x >= params.count) { return; }
-    if (flags[gid.x] < params.threshold) { return; }
+    if (predicate(gid.x) == 0u) { return; }
     indices[blockSums[wid.x] + localOffsets[gid.x]] = gid.x;
 }

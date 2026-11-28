@@ -16,6 +16,7 @@ import type { PhysicsWorldHost } from '../game/systems/physics-world.ts';
 import type { GameLogicCore } from '../game-logic/core.ts';
 import type { MarbleRegistry } from '../game/systems/marble-registry.js';
 import type { MarbleLodManager } from '../marble-lod.js';
+import type { GpuMarbleCuller } from '../rendering/gpu-marble-culler.js';
 import type { PerfMonitor } from '../perf-monitor.js';
 import type { WebGPUParticleBackend } from '../webgpu/particle-backend.js';
 import type { EngineContext } from '../types/engine-context.ts';
@@ -95,6 +96,7 @@ export interface GameLoopSyncExtras {
     physicsBackend?: SyncPhysicsBackend | null;
     trackLodManager?: Pick<TrackLodManager, 'update'> | null;
     marbleLodManager?: Pick<MarbleLodManager, 'updateMarbles'> | null;
+    gpuMarbleCuller?: Pick<GpuMarbleCuller, 'update'> | null;
     perfMonitor?: Pick<PerfMonitor, 'recordRenderTiming' | 'recordSyncWork'> | null;
     webgpuParticles?: Pick<WebGPUParticleBackend, 'ready' | 'render'> | null;
 }
@@ -648,7 +650,13 @@ export class GameLoopSyncMethods {
             this.game.checkGameLogic()
         }
 
+        this.game.gpuMarbleCuller?.update(now)
         for (const m of this.game.marbles) {
+            // Out of range and out of the scene: nothing to draw, so nothing to sync.
+            if (m._gpuCulled) {
+                perfCounts.transformsSkipped += 1
+                continue
+            }
             const { translation: t, rotation: r } = renderTransform(backend, m.rigidBody)
             const mat = quaternionToMat4(t, r)
 

@@ -87,6 +87,10 @@ export interface MarbleObject extends TransformSyncOwner {
     geometry?: string;
     /** Active sphere LOD (0 = high … 2 = low) and when it last changed. */
     lodLevel?: number;
+    /** Out of range and removed from the scene by `GpuMarbleCuller`; transform sync and LOD skip it. */
+    _gpuCulled?: boolean;
+    /** Ballast spawned by the `?stressMarbles=N` dev harness (`MarbleRegistry.spawnStressMarbles`). */
+    isStress?: boolean;
     _lastLodSwitchAt?: number;
     lodMeshes?: readonly MarbleLodMesh[] | null | undefined;
     /** Spawn data (`MarbleRegistry.createMarbles`): catalog id, rival slot, material and glow. */

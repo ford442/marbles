@@ -29,6 +29,7 @@
     "test:e2e:smoke:worker": "PHYSICS_WORKER=1 node tests/e2e/smoke.cjs",
     "test:e2e:smoke:main": "PHYSICS_WORKER=0 node tests/e2e/smoke.cjs",
     "test:e2e:actions": "node tests/e2e/gameplay-actions.cjs",
+    "test:e2e:render-backend": "node tests/e2e/render-backend.cjs",
     "lint": "eslint src tests scripts --ext .js,.cjs,.mjs,.ts --ignore-pattern tests/e2e --quiet",
     "typecheck": "tsc --noEmit",
     "typecheck:coverage": "node scripts/ts-coverage.mjs",

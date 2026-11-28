@@ -32,7 +32,7 @@ import { resetDesyncIndicator } from '../game/network/desync-indicator.ts';
  *     & Pick<EngineContext,
  *         | 'world' | 'Filament' | 'engine' | 'scene' | 'lightingBudget' | 'lightingSystem'
  *         | 'volumetricLights' | 'particleSystem' | 'effectPool' | 'levelEffectBudget' | 'cullingManager'
- *         | 'trackLodManager' | 'marbleLodManager'>
+ *         | 'trackLodManager' | 'marbleLodManager' | 'gpuMarbleCuller'>
  *     & Pick<PhysicsBackendHost, 'world' | 'physicsBackend' | 'multiplayerMode' | 'hostAuthorityMode'>
  *     & Pick<FrameState,
  *         | 'marbles' | 'playerMarble' | 'staticBodies' | 'staticEntities' | 'dynamicObjects' | 'checkpoints'
@@ -124,6 +124,7 @@ export class InitCleanup {
         }
         this.game.cullingManager?.reset()
         this.game.marbleLodManager?.reset()
+        this.game.gpuMarbleCuller?.reset()
         this.game.effectPool?.reset()
         this.game.levelEffectBudget?.reset()
         this.game.lightingBudget?.reset()

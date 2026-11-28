@@ -265,6 +265,7 @@ npm run test:e2e:actions       # Fire every ability/menu action on a loaded leve
 - The entry chunk sits at ~2700 KB against the 2710 KB budget (`scripts/bundle-budget.json`). Typed-only class fields must be `declare foo: T` (otherwise ES2022 emits them as field initialisers, which grows the bundle and changes construction order).
 - `backend/core/app_storage_manager.py` is the single copy of the legacy monolithic storage module (the byte-identical `backend/shared/hf/` duplicate was removed 2026-09-26; nothing imported either). The live API is `backend/storage/` (`uvicorn storage.main:app`).
 - The WebGPU boot probe (`src/webgpu/boot-probe.js`, run from `InitCore.init()` before Filament loads) is **not** a hard requirement: on failure Filament still boots on WebGL2, `window.webgpuProbe.ok === false`, `window.rendererFallbackReason` is set, and particles/gpu-chores run on the CPU. The probe requests a descriptor sized to the particle + chores working set, matches the WebGL `powerPreference`, and allows one device recovery after a loss. `?renderer=simple` is a dev/e2e-only flag. See `docs/WEBGPU_BOOT_PROBE.md` and `docs/RENDERER_FALLBACK.md`.
+- The main pass goes through `RenderBackend` (`render-pipeline.ts`; `FilamentWebGL2Backend` / `FilamentWebGPUBackend` in `rendering/render-backends.ts`). `?renderer=webgpu` is gated and **always falls back to WebGL2 today**, because the vendored Filament web build has no WebGPU backend. Context attributes, the WebGPU adapter preference and MSAA/TAA all come from one `ContextProfile` (`rendering/context-profile.js`), so don't set them anywhere else. `?stressMarbles=N` spawns ballast marbles and `GpuMarbleCuller` batches marble culling through gpu-chores. See `docs/RENDER_BACKENDS.md`.
 
 ## Resources
 
@@ -272,6 +273,7 @@ npm run test:e2e:actions       # Fire every ability/menu action on a loaded leve
 - **Rapier3D**: https://rapier.rs/
 - **WebGPU Boot Probe**: See `docs/WEBGPU_BOOT_PROBE.md`
 - **GPU Chores**: See `docs/GPU_CHORES.md`
+- **Render Backends**: See `docs/RENDER_BACKENDS.md`
 - **Asset Contributing**: See `docs/CONTRIBUTING.md`
 - **Game Design Analysis**: Historical snapshot — see `docs/GAME_ANALYSIS.md` (archived; 7-level era)
 

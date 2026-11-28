@@ -28,7 +28,7 @@ import { requireElement } from '../ui/dom.ts';
  * @typedef {GameLogicLevelCompleteScratch
  *     & Pick<EngineContext,
  *         | 'Filament' | 'engine' | 'scene' | 'material' | 'vb' | 'ib' | 'sphereVb' | 'sphereIb'
- *         | 'cullingManager' | 'trackLodManager' | 'marbleLodManager' | 'effectPool' | 'levelEffectBudget'
+ *         | 'cullingManager' | 'trackLodManager' | 'marbleLodManager' | 'gpuMarbleCuller' | 'effectPool' | 'levelEffectBudget'
  *         | 'perfMonitor' | 'cloudClient'>
  *     & Pick<FrameState,
  *         | 'currentLevel' | 'movementModel' | 'goalDefinitions' | 'checkpointDefinitions' | 'score' | 'combo' | 'comboTimer'
@@ -84,6 +84,7 @@ export class InitLevelLoader {
         this.game.cullingManager?.reset()
         this.game.trackLodManager?.reset()
         this.game.marbleLodManager?.reset()
+        this.game.gpuMarbleCuller?.reset()
         this.game.effectPool?.reset()
         this.game.levelEffectBudget?.reset()
 

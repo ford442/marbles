@@ -287,6 +287,16 @@ export function getProbedDevice() {
 }
 
 /**
+ * The probe's plain-JSON state (same object as `window.webgpuProbe`), or null
+ * before the probe has run.
+ *
+ * @returns {BootProbeState|null}
+ */
+export function getWebGPUProbeState() {
+    return probeState;
+}
+
+/**
  * @returns {GPUAdapter|null}
  */
 export function getProbedAdapter() {

@@ -3,12 +3,14 @@ import { audio } from '../audio.js';
 import { initLevelCatalog, loadDevLevels, LEVELS } from '../levels/catalog.js';
 import { mergeRegistryMarbles } from '../marbles_data.js';
 import {
-    resolveWebGLContextOptions,
+    resolveContextProfile,
     resolveGraphicsQualityForInit,
-    toWebGPUPowerPreference,
 } from '../rendering-defaults.js';
+import { createRenderBackendEngine } from '../rendering/render-backends.ts';
+import type { RenderBackendInfo } from '../game/systems/render-pipeline.ts';
+import type { ContextProfile } from '../rendering/context-profile.js';
 import { loadFilament } from './filament-loader.ts';
-import { runWebGPUBootProbe } from '../webgpu/boot-probe.js';
+import { getProbedDevice, getWebGPUProbeState, runWebGPUBootProbe } from '../webgpu/boot-probe.js';
 import { initMarblePhysicsWasm } from '../wasm-bridge.js';
 import {
     activatePhysicsBackendForLevel,
@@ -58,7 +60,11 @@ export interface BootContext {
     rendererFallbackReason?: string;
     /** Human label for the active renderer (the simple debug backend sets its own). */
     rendererModeLabel?: string;
-    webglContextOptions?: ReturnType<typeof resolveWebGLContextOptions>;
+    webglContextOptions?: ContextProfile['webgl'];
+    /** The session's context profile (WebGL attributes, WebGPU adapter preference, AA). */
+    contextProfile?: ContextProfile;
+    /** Which main-pass backend is live and why it may have fallen back. */
+    renderBackendInfo?: RenderBackendInfo;
 }
 
 /**
@@ -72,7 +78,8 @@ export type InitCoreHost =
     & Pick<EngineContext,
         | 'physicsWorld' | 'Filament' | 'engine' | 'scene' | 'swapChain' | 'renderer' | 'view' | 'camera'
         | 'sunLight' | 'fillLight' | 'backLight' | 'particleSystem' | 'lightingSystem' | 'volumetricLights'
-        | 'effectPool' | 'levelEffectBudget' | 'lightingBudget' | 'campaignProgress' | 'cloudClient'>
+        | 'effectPool' | 'levelEffectBudget' | 'lightingBudget' | 'campaignProgress' | 'cloudClient'
+        | 'autoQualityGovernor'>
     & Pick<FrameState,
         | 'currentLevel' | 'marbles' | 'playerMarble' | 'currentMarbleIndex' | 'flipActive' | 'selectedEl'
         | 'keys' | 'gamepadState' | 'cameraMode' | 'currentFov'>
@@ -260,11 +267,13 @@ export class InitCore {
             console.log(`[INIT] MarblePhysics WASM ${ok ? 'active' : 'using JS fallbacks'}`)
         })
 
-        // WebGL options are resolved first so the WebGPU adapter asks for the
-        // same GPU (powerPreference) as the Filament context on this page.
-        const glOptions = resolveWebGLContextOptions({
+        // One context profile drives both APIs, so the WebGPU adapter asks for
+        // the same GPU (powerPreference) as the Filament context on this page.
+        const contextProfile = resolveContextProfile({
             quality: resolveGraphicsQualityForInit(),
         })
+        this.game.contextProfile = contextProfile
+        const glOptions = contextProfile.webgl
 
         // WebGPU boot probe — the session's one requestAdapter()/requestDevice()
         // call, made before Filament loads. WebGPU only drives the compute
@@ -275,9 +284,7 @@ export class InitCore {
         if (typeof window.updateLoadingProgress === 'function') {
             window.updateLoadingProgress(22, 'Checking WebGPU support...')
         }
-        // An absent preference reads the same as `undefined` in the probe.
-        const powerPreference = toWebGPUPowerPreference(glOptions.powerPreference)
-        const webgpuProbeResult = await runWebGPUBootProbe(powerPreference ? { powerPreference } : {})
+        const webgpuProbeResult = await runWebGPUBootProbe(contextProfile.webgpu)
         const webgpuFallbackReason = webgpuProbeResult.ok
             ? ''
             : `WebGPU unavailable (${webgpuProbeResult.error}); WebGL2 only, GPU compute on CPU`
@@ -332,13 +339,37 @@ export class InitCore {
                 try {
                     this.game.webglContextOptions = glOptions
                     console.log('[INIT] WebGL context options:', glOptions)
-                    this.game.engine = this.game.Filament.Engine.create(this.game.canvas, glOptions)
+                    const created = createRenderBackendEngine({
+                        Filament: this.game.Filament,
+                        canvas: this.game.canvas,
+                        profile: contextProfile,
+                        requested: rendererRequest.backend,
+                        webgpu: { getDevice: getProbedDevice },
+                        replaceCanvas: (canvas) => {
+                            const fresh = canvas.cloneNode(false) as HTMLCanvasElement
+                            canvas.replaceWith(fresh)
+                            return fresh
+                        },
+                        adapter: getWebGPUProbeState()?.adapterInfo ?? null,
+                    })
+                    this.game.canvas = created.canvas
+                    this.game.engine = created.engine
+                    this.game.renderBackendInfo = created.info
+                    window.renderBackendInfo = created.info
+                    if (created.info.fallbackReason) {
+                        console.warn(`[INIT] ${created.info.fallbackReason}; rendering on WebGL2`)
+                    }
+                    console.log('[INIT] Render backend:', created.info)
                     this.game.scene = this.game.engine.createScene()
                     this.game.swapChain = this.game.engine.createSwapChain()
                     this.game.renderer = this.game.engine.createRenderer()
                     this.game.rendererType = 'filament'
-                    this.game.rendererModeLabel = 'Filament'
-                    setRuntimeRendererGlobals('filament', webgpuFallbackReason)
+                    this.game.rendererModeLabel = created.info.api === 'webgpu' ? 'Filament (WebGPU)' : 'Filament'
+                    this.game.rendererFallbackReason = [webgpuFallbackReason, created.info.fallbackReason]
+                        .filter(Boolean)
+                        .join('; ')
+                    setRuntimeRendererGlobals('filament', this.game.rendererFallbackReason)
+                    this.game.autoQualityGovernor?.setRenderBackendInfo?.(created.info)
                 } catch (engineError) {
                     const message = errorMessage(engineError) || 'Unknown rendering error'
                     console.error('[INIT] Failed to create Filament engine, falling back to simple renderer:', engineError)
