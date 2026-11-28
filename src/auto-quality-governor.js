@@ -96,9 +96,24 @@ export class AutoQualityGovernor {
         /** @type {number | null} User render scale saved while step 7 lowers it. */
         this._savedRenderScale = null;
         this._cubemapWasActive = false;
+        /**
+         * Main-pass backend telemetry (`InitCore.init`). The thresholds do not
+         * change with it; it is carried so quality reports and the perf overlay
+         * attribute a frame-time state to the right API / adapter.
+         * @type {import('./game/systems/render-pipeline.ts').RenderBackendInfo | null}
+         */
+        this.renderBackendInfo = null;
         if (typeof window !== 'undefined') {
             window.autoQualityGovernor = this;
         }
+    }
+
+    /**
+     * @param {import('./game/systems/render-pipeline.ts').RenderBackendInfo | null} info
+     * @returns {void}
+     */
+    setRenderBackendInfo(info) {
+        this.renderBackendInfo = info ? { ...info } : null;
     }
 
     /** @returns {boolean} */
@@ -164,6 +179,9 @@ export class AutoQualityGovernor {
             lastStepLabel: this.lastStepLabel,
             currentQualityBias: this.getEffectQualityBias(),
             runtimeOverrides: { ...(this.game._runtimeGraphicsOverrides || {}) },
+            renderBackend: this.renderBackendInfo?.active ?? null,
+            renderApi: this.renderBackendInfo?.api ?? null,
+            renderFallbackReason: this.renderBackendInfo?.fallbackReason ?? '',
         };
     }
 

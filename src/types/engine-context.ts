@@ -1,3 +1,4 @@
+import type { GpuMarbleCuller } from '../rendering/gpu-marble-culler.js';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { CullingManager } from '../culling-manager.js';
 import type { EffectPoolManager } from '../effect-pool.ts';
@@ -74,6 +75,8 @@ export interface EngineContext {
     autoQualityGovernor?: AutoQualityGovernor;
     trackLodManager?: TrackLodManager;
     marbleLodManager?: MarbleLodManager;
+    /** Batched marble distance culling through gpu-chores (`rendering/gpu-marble-culler.js`). */
+    gpuMarbleCuller?: GpuMarbleCuller;
 
     /** Set by `HeadlessGame`: Filament is stubbed, no GPU work happens. */
     headless?: boolean;

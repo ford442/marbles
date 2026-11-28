@@ -19,12 +19,13 @@
  */
 
 import { breadcrumb, clearBreadcrumbs, isGpuComputeDisabled } from './detect.js';
-import { batchedDistanceCpu, compactF32Cpu, reduceF32Cpu } from './cpu-jobs.js';
+import { batchedDistanceCpu, compactF32Cpu, prefixSumU32Cpu, reduceF32Cpu } from './cpu-jobs.js';
 
 export {
     batchedDistanceCpu,
     compactF32Cpu,
     prefixSumCpu,
+    prefixSumU32Cpu,
     reduceF32Cpu,
     reduceIdentity,
 } from './cpu-jobs.js';
@@ -37,7 +38,7 @@ export {
 } from './detect.js';
 
 /** Ops this module answers to. */
-export const CHORE_OPS = ['reduce_f32', 'compact_f32', 'batched_distance'];
+export const CHORE_OPS = ['reduce_f32', 'compact_f32', 'batched_distance', 'prefix_sum_u32'];
 
 /** @typedef {'auto' | 'gpu' | 'cpu'} JobPreference */
 /** @typedef {'webgpu' | 'cpu' | 'none'} ChoresBackend */
@@ -62,6 +63,7 @@ export const CHORE_OPS = ['reduce_f32', 'compact_f32', 'batched_distance'];
  * @property {number} [count]
  * @property {number} [threshold]
  * @property {boolean} [readIndices] GPU only: `false` keeps the index list on the GPU.
+ * @property {'above' | 'below'} [keep] `above` (default) keeps `>= threshold`; `below` keeps `< threshold`.
  * @property {Uint32Array} [out] CPU only: reusable output.
  */
 
@@ -73,10 +75,25 @@ export const CHORE_OPS = ['reduce_f32', 'compact_f32', 'batched_distance'];
  * @property {Float32Array} points
  * @property {ArrayLike<number>} [origin]
  * @property {boolean} [squared]
+ * @property {boolean} [readDistances] GPU only: `false` keeps the distances on the GPU
+ *     (`distances` is null; feed `gpuBuffer` to the next job).
  * @property {Float32Array} [out] CPU only: reusable output.
  */
 
-/** @typedef {ReduceJob | CompactJob | DistanceJob} ChoreJob */
+/**
+ * `prefix_sum_u32`: exclusive (default) or inclusive running sum of u32 values.
+ * Wraps on overflow, identically on both backends.
+ * @typedef {object} PrefixSumJob
+ * @property {'prefix_sum_u32'} op
+ * @property {JobPreference} [prefer]
+ * @property {Uint32Array | GPUBuffer} data A `GPUBuffer` only works on the GPU path.
+ * @property {number} [count]
+ * @property {boolean} [inclusive]
+ * @property {boolean} [readValues] GPU only: `false` keeps the scanned values on the GPU.
+ * @property {Uint32Array} [out] CPU only: reusable output.
+ */
+
+/** @typedef {ReduceJob | CompactJob | DistanceJob | PrefixSumJob} ChoreJob */
 
 /** @typedef {{ backend: 'cpu' | 'webgpu', value: number }} ReduceResult */
 /**
@@ -84,12 +101,20 @@ export const CHORE_OPS = ['reduce_f32', 'compact_f32', 'batched_distance'];
  * `gpuBuffer` is the GPU-resident index list (null on the CPU).
  * @typedef {{ backend: 'cpu' | 'webgpu', indices: Uint32Array | null, count: number, gpuBuffer: GPUBuffer | null }} CompactResult
  */
-/** @typedef {{ backend: 'cpu' | 'webgpu', distances: Float32Array }} DistanceResult */
-/** @typedef {ReduceResult | CompactResult | DistanceResult} ChoreResult */
+/**
+ * `distances` is null only on the GPU path with `readDistances: false`;
+ * `gpuBuffer` is the GPU-resident distance list (null on the CPU).
+ * @typedef {{ backend: 'cpu' | 'webgpu', distances: Float32Array | null, gpuBuffer: GPUBuffer | null }} DistanceResult
+ */
+/**
+ * `values` is null only on the GPU path with `readValues: false`.
+ * @typedef {{ backend: 'cpu' | 'webgpu', values: Uint32Array | null, total: number, gpuBuffer: GPUBuffer | null }} PrefixSumResult
+ */
+/** @typedef {ReduceResult | CompactResult | DistanceResult | PrefixSumResult} ChoreResult */
 
 /**
  * The GPU backend surface `runJob` drives (`WebGPUChoresBackend`, or a test double).
- * @typedef {Pick<import('./webgpu-jobs.js').WebGPUChoresBackend, 'reduceF32' | 'compactF32' | 'batchedDistance' | 'dispose'>} ChoresGpuBackend
+ * @typedef {Pick<import('./webgpu-jobs.js').WebGPUChoresBackend, 'reduceF32' | 'compactF32' | 'batchedDistance' | 'prefixSumU32' | 'dispose'>} ChoresGpuBackend
  */
 
 /** @type {GPUDevice | null} */
@@ -102,6 +127,15 @@ let gpuBackendPromise = null;
 let lastBackend = 'none';
 
 const stats = { gpuJobs: 0, cpuJobs: 0, gpuFallbacks: 0 };
+
+/**
+ * GPU jobs run one at a time. Each op reuses keyed scratch buffers
+ * (`compact:indices`, `dist:out`, ...), so two callers interleaving on the
+ * queue — the particle alive-prune and the marble culler both compact — would
+ * otherwise read each other's results.
+ * @type {Promise<unknown>}
+ */
+let gpuQueue = Promise.resolve();
 
 /**
  * `String(err?.message ?? err)` for an unknown thrown value.
@@ -133,6 +167,16 @@ function unknownOpError(job) {
  */
 function hostData(op, data) {
     if (data instanceof Float32Array || Array.isArray(data)) return data;
+    throw new Error(`[gpu-chores] ${op} on the CPU needs host data, not a GPU-resident buffer`);
+}
+
+/**
+ * @param {string} op
+ * @param {Uint32Array | GPUBuffer} data
+ * @returns {Uint32Array | readonly number[]}
+ */
+function hostU32(op, data) {
+    if (data instanceof Uint32Array || Array.isArray(data)) return data;
     throw new Error(`[gpu-chores] ${op} on the CPU needs host data, not a GPU-resident buffer`);
 }
 
@@ -247,7 +291,7 @@ async function runOnCpu(job) {
         case 'compact_f32': {
             const data = hostData(job.op, job.data);
             const count = job.count ?? data.length;
-            const result = compactF32Cpu(data, job.threshold ?? 0.5, count, job.out);
+            const result = compactF32Cpu(data, job.threshold ?? 0.5, count, job.out, job.keep ?? 'above');
             return {
                 backend: 'cpu',
                 indices: result.indices.subarray(0, result.count),
@@ -262,7 +306,18 @@ async function runOnCpu(job) {
                     squared: job.squared === true,
                     ...(job.out ? { out: job.out } : {}),
                 }),
+                gpuBuffer: null,
             };
+        }
+        case 'prefix_sum_u32': {
+            const data = hostU32(job.op, job.data);
+            const result = prefixSumU32Cpu(data, {
+                inclusive: job.inclusive === true,
+                ...(job.count !== undefined ? { count: job.count } : {}),
+                ...(job.out ? { out: job.out } : {}),
+            });
+            const n = Math.max(0, Math.min(job.count ?? data.length, data.length));
+            return { backend: 'cpu', values: result.values.subarray(0, n), total: result.total, gpuBuffer: null };
         }
         default:
             throw unknownOpError(job);
@@ -274,13 +329,13 @@ async function runOnCpu(job) {
  * GPU-resident buffer has no length, so it must come with `count` (without
  * one the kernels used to be sized from `undefined`).
  *
- * @param {Float32Array | GPUBuffer} data
+ * @param {Float32Array | Uint32Array | GPUBuffer} data
  * @param {number | undefined} count
  * @returns {number}
  */
 function gpuCount(data, count) {
     if (count !== undefined && count !== null) return count;
-    if (data instanceof Float32Array) return data.length;
+    if (data instanceof Float32Array || data instanceof Uint32Array) return data.length;
     throw new Error('[gpu-chores] `count` is required when data is a GPU-resident buffer');
 }
 
@@ -307,16 +362,28 @@ async function runOnGpu(backend, job) {
                 count,
                 threshold: job.threshold ?? 0.5,
                 readIndices: job.readIndices !== false,
+                keep: job.keep ?? 'above',
             });
             return { backend: 'webgpu', ...result };
         }
         case 'batched_distance': {
-            const distances = await backend.batchedDistance({
+            const result = await backend.batchedDistance({
                 points: job.points,
                 origin: job.origin ?? [0, 0, 0],
                 squared: job.squared === true,
+                readDistances: job.readDistances !== false,
             });
-            return { backend: 'webgpu', distances };
+            return { backend: 'webgpu', ...result };
+        }
+        case 'prefix_sum_u32': {
+            const count = gpuCount(job.data, job.count);
+            const result = await backend.prefixSumU32({
+                data: job.data,
+                count,
+                inclusive: job.inclusive === true,
+                readValues: job.readValues !== false,
+            });
+            return { backend: 'webgpu', ...result };
         }
         default:
             throw unknownOpError(job);
@@ -330,7 +397,8 @@ async function runOnGpu(backend, job) {
  * - `reduce_f32`      `{ data, count?, reduce: 'sum'|'min'|'max' }` -> `{ value }`
  * - `compact_f32`     `{ data, count?, threshold?, readIndices? }`
  *                     -> `{ indices, count, gpuBuffer }`
- * - `batched_distance` `{ points, origin, squared? }` -> `{ distances }`
+ * - `batched_distance` `{ points, origin, squared?, readDistances? }` -> `{ distances, gpuBuffer }`
+ * - `prefix_sum_u32`  `{ data, count?, inclusive?, readValues? }` -> `{ values, total, gpuBuffer }`
  *
  * `data` may be a `Float32Array` or, on the GPU path, a `GPUBuffer` that is
  * already resident — in which case nothing is uploaded and only the count is
@@ -354,6 +422,11 @@ async function runOnGpu(backend, job) {
  * @returns {Promise<DistanceResult>}
  */
 /**
+ * @overload
+ * @param {PrefixSumJob} job
+ * @returns {Promise<PrefixSumResult>}
+ */
+/**
  * @param {ChoreJob} job
  * @returns {Promise<ChoreResult>}
  */
@@ -374,7 +447,9 @@ export async function runJob(job) {
     }
 
     try {
-        const result = await runOnGpu(backend, job);
+        const run = gpuQueue.then(() => runOnGpu(backend, job));
+        gpuQueue = run.catch(() => undefined);
+        const result = await run;
         stats.gpuJobs += 1;
         lastBackend = 'webgpu';
         return result;
@@ -382,7 +457,7 @@ export async function runJob(job) {
         stats.gpuFallbacks += 1;
         breadcrumb('gpu-job-failed', { op: job.op, message: errorMessage(err) });
         const hostInput = job.op === 'batched_distance' ? job.points : job.data;
-        if (hostInput instanceof Float32Array) {
+        if (hostInput instanceof Float32Array || hostInput instanceof Uint32Array) {
             return runOnCpu(job);
         }
         throw err;

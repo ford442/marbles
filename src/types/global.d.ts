@@ -16,6 +16,10 @@ declare global {
         /** Plain-JSON result of the WebGPU boot probe (src/webgpu/boot-probe.js). */
         webgpuProbe?: unknown;
         webgpuParticlesReady?: boolean;
+        /** Main-pass backend, adapter and fallback reason (`InitCore.init`). */
+        renderBackendInfo?: import('../game/systems/render-pipeline.ts').RenderBackendInfo;
+        /** Last `GpuMarbleCuller` pass (`src/rendering/gpu-marble-culler.js`). */
+        gpuMarbleCullStats?: unknown;
         /** DevTools handles published by the perf / quality / culling / LOD subsystems. */
         perfMonitor?: unknown;
         perfLevelSummary?: unknown;

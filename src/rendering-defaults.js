@@ -1,34 +1,31 @@
 // @ts-check
 export const DEFAULT_SSAO_INTENSITY = 1.0
-export const DEFAULT_MSAA_SAMPLE_COUNT = 4
 
 import { resolveMobileInitQuality } from './platform/mobile-presets.js'
+import {
+    buildContextProfile,
+    detectPlatformProfile,
+    getAntiAliasingProfile,
+    withWebGLOverrides,
+} from './rendering/context-profile.js'
+
+// Context creation lives in `rendering/context-profile.js`; these re-exports
+// keep the existing importers working.
+export {
+    DEFAULT_MSAA_SAMPLE_COUNT,
+    buildContextProfile,
+    detectPlatformProfile,
+    getAntiAliasingProfile,
+    resolveDeviceClass,
+    toWebGPUPowerPreference,
+} from './rendering/context-profile.js'
 
 /** Default graphics quality when settings are not yet loaded at engine init. */
 export const DEFAULT_GRAPHICS_QUALITY = 'medium'
 
-/**
- * @typedef {{ isMobile: boolean, prefersLowPower: boolean }} PlatformProfile
- */
-
-/**
- * WebGL2 context attributes passed to Filament's `Engine.create(canvas, options)`
- * (and to `canvas.getContext('webgl2', ...)` by the simple debug renderer).
- * `majorVersion` / `minorVersion` are Filament-specific; the rest are standard
- * `WebGLContextAttributes`.
- *
- * @typedef {object} WebGLContextOptions
- * @property {number} majorVersion
- * @property {number} minorVersion
- * @property {boolean} depth
- * @property {boolean} alpha
- * @property {boolean} antialias
- * @property {boolean} preserveDrawingBuffer
- * @property {boolean} failIfMajorPerformanceCaveat
- * @property {boolean} xrCompatible
- * @property {boolean} desynchronized
- * @property {WebGLPowerPreference} powerPreference
- */
+/** @typedef {import('./rendering/context-profile.js').PlatformProfile} PlatformProfile */
+/** @typedef {import('./rendering/context-profile.js').WebGLContextOptions} WebGLContextOptions */
+/** @typedef {import('./rendering/context-profile.js').ContextProfile} ContextProfile */
 
 /**
  * Feature flags for the post-processing pipeline at one quality tier.
@@ -105,92 +102,18 @@ export function resolveGraphicsQualityForInit(fallback = DEFAULT_GRAPHICS_QUALIT
 }
 
 /**
- * Lightweight platform hints for context attribute selection.
- * @returns {PlatformProfile}
- */
-export function detectPlatformProfile() {
-    if (typeof navigator === 'undefined') {
-        return { isMobile: false, prefersLowPower: false }
-    }
-    const ua = navigator.userAgent || ''
-    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
-    const cores = navigator.hardwareConcurrency || 8
-    const prefersLowPower = isMobile || cores <= 4
-    return { isMobile, prefersLowPower }
-}
-
-/** @returns {boolean} */
-function isSafariBrowser() {
-    if (typeof navigator === 'undefined') return false
-    const ua = navigator.userAgent || ''
-    return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua)
-}
-
-/**
- * WebGL2 context attributes for Filament `Engine.create(canvas, options)`.
+ * WebGL2 context attributes for Filament `Engine.create(canvas, options)` —
+ * the `webgl` half of the tier's `ContextProfile`.
  *
  * Canvas `antialias` stays false — anti-aliasing is handled at the Filament View
  * via MSAA (when TAA is off) or TAA. Enabling browser MSAA here would double the cost.
  *
  * @param {string} [quality='medium']
- * @param {{ isMobile?: boolean, prefersLowPower?: boolean }} [platform]
+ * @param {Partial<PlatformProfile>} [platform]
  * @returns {WebGLContextOptions}
  */
 export function getWebGLContextOptions(quality = DEFAULT_GRAPHICS_QUALITY, platform = detectPlatformProfile()) {
-    const tier = (quality || DEFAULT_GRAPHICS_QUALITY).toLowerCase()
-    const mobile = platform.isMobile ?? detectPlatformProfile().isMobile
-
-    /** @type {WebGLContextOptions} */
-    const options = {
-        majorVersion: 2,
-        minorVersion: 0,
-        depth: true,
-        alpha: false,
-        antialias: false,
-        preserveDrawingBuffer: false,
-        failIfMajorPerformanceCaveat: false,
-        xrCompatible: false,
-        desynchronized: false,
-        powerPreference: 'default',
-    }
-
-    switch (tier) {
-        case 'low':
-            options.powerPreference = 'low-power'
-            break
-        case 'medium':
-        case 'high':
-            options.powerPreference = 'high-performance'
-            // Lower input latency on desktop; skip on mobile/Safari for compatibility.
-            if (!mobile && !isSafariBrowser()) {
-                options.desynchronized = true
-            }
-            break
-        case 'ultra':
-            options.powerPreference = 'high-performance'
-            options.desynchronized = false
-            break
-        default:
-            options.powerPreference = platform.prefersLowPower ? 'low-power' : 'high-performance'
-    }
-
-    return options
-}
-
-/**
- * WebGPU adapter power preference matching the WebGL context on the same page,
- * so Filament and the WebGPU overlay land on the same GPU (e.g. both
- * `low-power` on mobile / `low` quality). `default` means "let the browser
- * choose" and maps to no preference.
- *
- * @param {unknown} glPowerPreference `powerPreference` from the WebGL options.
- * @returns {GPUPowerPreference | undefined}
- */
-export function toWebGPUPowerPreference(glPowerPreference) {
-    if (glPowerPreference === 'low-power' || glPowerPreference === 'high-performance') {
-        return glPowerPreference
-    }
-    return undefined
+    return buildContextProfile({ quality, platform }).webgl
 }
 
 /**
@@ -267,11 +190,27 @@ export function resolveWebGLContextOptions(config = {}) {
 }
 
 /**
+ * The session's `ContextProfile`: persisted quality tier (or `config.quality`),
+ * detected device class, and dev URL overrides applied to the WebGL half — with
+ * the WebGPU adapter preference re-derived from the overridden WebGL options,
+ * so `?glPowerPreference=low-power` moves both APIs to the same GPU.
+ *
+ * @param {{ quality?: string, platform?: Partial<PlatformProfile>, forSimpleDebug?: boolean }} [config]
+ * @returns {ContextProfile}
+ */
+export function resolveContextProfile(config = {}) {
+    const quality = config.quality ?? resolveGraphicsQualityForInit()
+    const profile = buildContextProfile(config.platform ? { quality, platform: config.platform } : { quality })
+    const webgl = config.forSimpleDebug ? { ...profile.webgl, preserveDrawingBuffer: true } : profile.webgl
+    return withWebGLOverrides(profile, applyDevWebGLContextOverrides(webgl))
+}
+
+/**
  * @param {string} [quality]
  * @returns {PostFxQualityFlags}
  */
 export function getPostFxQualityFlags(quality = 'medium') {
-    const taaEnabled = quality !== 'low'
+    const taaEnabled = getAntiAliasingProfile(quality).taa.enabled
     const heavyFxEnabled = quality === 'high' || quality === 'ultra'
     const vignetteEnabled = heavyFxEnabled
     const dofEnabled = true // DoF is gated per camera-mode inside getDofConfig()

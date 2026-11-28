@@ -20,6 +20,8 @@ The simplified WebGL2 debug renderer (`SimpleDebugRenderer`) is a **dev / e2e ro
 
 `/?renderer=filament` (or `full`) is accepted and only marks the choice as explicit.
 
+`/?renderer=webgpu` asks for Filament's **WebGPU** main pass (`FilamentWebGPUBackend`, see [RENDER_BACKENDS.md](RENDER_BACKENDS.md)). The vendored Filament web build has no WebGPU driver yet, so today this always boots Filament on WebGL2 and records why in `rendererFallbackReason` and `window.renderBackendInfo`.
+
 ## Fallback matrix
 
 | Situation | Renderer | GPU compute | `rendererFallbackReason` |
@@ -28,6 +30,8 @@ The simplified WebGL2 debug renderer (`SimpleDebugRenderer`) is a **dev / e2e ro
 | WebGPU probe fails (no `navigator.gpu`, no adapter, `requestDevice` rejects) | Filament | CPU | `WebGPU unavailable (…)` |
 | Filament script fails to load, or `Engine.create()` throws | Simple WebGL2 (last resort) | none | `Filament load failed: …` / `Filament engine failed: …` |
 | `?renderer=simple` | Simple WebGL2 | none | empty, or the WebGPU reason |
+| `?renderer=webgpu`, Filament build without a WebGPU backend (today) | Filament on WebGL2 | as above | `WebGPU renderer unavailable: this Filament web build has no WebGPU backend …` |
+| `?renderer=webgpu`, WebGPU engine creation throws | Filament on WebGL2 (fresh canvas) | as above | `WebGPU engine creation failed: …` |
 
 The last-resort row is a recovery path, not a supported mode, so expect a debug-only view.
 
@@ -42,6 +46,8 @@ window.usingFilament             // true for the full renderer
 window.usingSimpleRenderer       // true for the debug renderer
 window.usingWebGL                // true for both renderers
 window.rendererFallbackReason    // why WebGPU or Filament was unavailable; empty otherwise
+window.renderBackendInfo         // { requested, active, api, fallbackReason, adapter, deviceClass, quality }
+window.gpuMarbleCullStats        // last GpuMarbleCuller pass (backend, candidates, visible, hidden)
 window.simpleRendererFrameStats  // vertex/triangle/entity counts (simple renderer only)
 window.gameReady                 // true after init resolves
 ```

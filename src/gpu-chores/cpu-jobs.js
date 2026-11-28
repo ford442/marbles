@@ -44,9 +44,11 @@ export function reduceF32Cpu(data, reduce = 'sum', count = data.length) {
     return acc;
 }
 
+/** @typedef {'above' | 'below'} CompactKeep */
+
 /**
  * Stable stream compaction: returns the ascending indices whose flag passes
- * `>= threshold`, plus the survivor count.
+ * `>= threshold` (or `< threshold` with `keep: 'below'`), plus the survivor count.
  *
  * Mirrors the GPU prefix-sum kernel, which is also stable by construction.
  *
@@ -54,16 +56,19 @@ export function reduceF32Cpu(data, reduce = 'sum', count = data.length) {
  * @param {number} [threshold]
  * @param {number} [count]
  * @param {Uint32Array} [out] Optional reusable output (must hold `count` entries).
+ * @param {CompactKeep} [keep]
  * @returns {{ indices: Uint32Array, count: number }}
  */
-export function compactF32Cpu(flags, threshold = 0.5, count = flags.length, out = undefined) {
+export function compactF32Cpu(flags, threshold = 0.5, count = flags.length, out = undefined, keep = 'above') {
     const n = Math.max(0, Math.min(count, flags.length));
     const indices = out && out.length >= n ? out : new Uint32Array(n);
+    const below = keep === 'below';
     let written = 0;
     for (let i = 0; i < n; i++) {
         // i < n <= flags.length, so `flag` is defined; the guard only narrows.
         const flag = flags[i];
-        if (flag !== undefined && flag >= threshold) {
+        // NaN fails `>=`, so it is kept by `below` — same as the WGSL predicate.
+        if (flag !== undefined && (flag >= threshold) !== below) {
             indices[written] = i;
             written += 1;
         }
@@ -92,6 +97,32 @@ export function prefixSumCpu(flags, threshold = 0.5, count = flags.length) {
         if (flag !== undefined && flag >= threshold) running += 1;
     }
     return { offsets, total: running };
+}
+
+/**
+ * Prefix sum over u32 values (exclusive by default). Stores into a
+ * Uint32Array, so it wraps on overflow exactly like the WGSL kernel.
+ *
+ * @param {Uint32Array | readonly number[]} values
+ * @param {{ inclusive?: boolean, count?: number, out?: Uint32Array }} [options]
+ * @returns {{ values: Uint32Array, total: number }}
+ */
+export function prefixSumU32Cpu(values, options = {}) {
+    const n = Math.max(0, Math.min(options.count ?? values.length, values.length));
+    const out = options.out && options.out.length >= n ? options.out : new Uint32Array(n);
+    const inclusive = options.inclusive === true;
+    let running = 0;
+    for (let i = 0; i < n; i++) {
+        const v = (values[i] ?? 0) >>> 0;
+        if (inclusive) {
+            running = (running + v) >>> 0;
+            out[i] = running;
+        } else {
+            out[i] = running;
+            running = (running + v) >>> 0;
+        }
+    }
+    return { values: out, total: running };
 }
 
 /**

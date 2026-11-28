@@ -11,6 +11,7 @@
 import reduceShader from './shaders/reduce_f32.wgsl?raw';
 import compactShader from './shaders/compact_f32.wgsl?raw';
 import distanceShader from './shaders/batched_distance.wgsl?raw';
+import prefixSumShader from './shaders/prefix_sum_u32.wgsl?raw';
 import { CHORES_WORKGROUP_SIZE, breadcrumb } from './detect.js';
 import { withValidationScope } from '../webgpu/error-scope.js';
 
@@ -61,6 +62,7 @@ function bindGroupLayout(device, types) {
 /** @typedef {'reduce_block' | 'reduce_partials'} ReduceEntry */
 /** @typedef {'block_scan' | 'scan_blocks' | 'scatter'} CompactEntry */
 /** @typedef {'main'} DistanceEntry */
+/** @typedef {'block_scan' | 'add_offsets'} PrefixSumEntry */
 
 /**
  * @typedef {object} ReduceGpuJob
@@ -75,6 +77,7 @@ function bindGroupLayout(device, types) {
  * @property {number} count
  * @property {number} threshold
  * @property {boolean} [readIndices]
+ * @property {'above' | 'below'} [keep] `above` (default) keeps `>= threshold`; `below` keeps `< threshold`.
  */
 
 /** @typedef {{ indices: Uint32Array | null, count: number, gpuBuffer: GPUBuffer }} CompactGpuResult */
@@ -84,7 +87,23 @@ function bindGroupLayout(device, types) {
  * @property {Float32Array} points
  * @property {ArrayLike<number>} origin
  * @property {boolean} squared
+ * @property {boolean} [readDistances] `false` keeps the distances on the GPU (only `gpuBuffer` is returned).
  */
+
+/** @typedef {{ distances: Float32Array | null, gpuBuffer: GPUBuffer | null }} DistanceGpuResult */
+
+/**
+ * @typedef {object} PrefixSumGpuJob
+ * @property {Uint32Array | GPUBuffer} data
+ * @property {number} count
+ * @property {boolean} inclusive
+ * @property {boolean} [readValues] `false` keeps the scanned values on the GPU.
+ */
+
+/** @typedef {{ values: Uint32Array | null, total: number, gpuBuffer: GPUBuffer }} PrefixSumGpuResult */
+
+/** Most elements one dispatch can cover (65535 workgroups x 64). */
+export const MAX_DISPATCH_ELEMENTS = 65535 * WG;
 
 export class WebGPUChoresBackend {
     /** @param {GPUDevice} device */
@@ -102,6 +121,8 @@ export class WebGPUChoresBackend {
         this._compact = null;
         /** @type {Promise<PipelineSet<DistanceEntry>> | null} */
         this._distance = null;
+        /** @type {Promise<PipelineSet<PrefixSumEntry>> | null} */
+        this._prefixSum = null;
     }
 
     /**
@@ -207,17 +228,29 @@ export class WebGPUChoresBackend {
         return this._distance;
     }
 
+    /** @returns {Promise<PipelineSet<PrefixSumEntry>>} */
+    _prefixSumPipelines() {
+        if (!this._prefixSum) {
+            this._prefixSum = this._buildPipelines(
+                prefixSumShader,
+                ['read-only-storage', 'storage', 'storage', 'uniform'],
+                ['block_scan', 'add_offsets']
+            );
+        }
+        return this._prefixSum;
+    }
+
     /**
      * Upload a Float32 payload, or reuse a caller-owned storage buffer when the
      * data already lives on the GPU (avoids a pointless round trip).
      *
      * @param {string} key
-     * @param {Float32Array | GPUBuffer} source
+     * @param {Float32Array | Uint32Array | GPUBuffer} source
      * @param {number} count
      * @returns {GPUBuffer}
      */
     _asStorage(key, source, count) {
-        if (!(source instanceof Float32Array)) return source;
+        if (!(source instanceof Float32Array) && !(source instanceof Uint32Array)) return source;
         const buffer = this._scratch(
             key,
             count * 4,
@@ -363,6 +396,7 @@ export class WebGPUChoresBackend {
         paramView.setUint32(0, count, true);
         paramView.setUint32(4, blocks, true);
         paramView.setFloat32(8, threshold, true);
+        paramView.setUint32(12, job.keep === 'below' ? 1 : 0, true);
         this._gpu().queue.writeBuffer(params, 0, paramData);
 
         const device = this._gpu();
@@ -409,11 +443,11 @@ export class WebGPUChoresBackend {
 
     /**
      * @param {DistanceGpuJob} job
-     * @returns {Promise<Float32Array>}
+     * @returns {Promise<DistanceGpuResult>}
      */
     async batchedDistance(job) {
         const count = Math.floor(job.points.length / 3);
-        if (count === 0) return new Float32Array(0);
+        if (count === 0) return { distances: new Float32Array(0), gpuBuffer: null };
         const { bindGroupLayout: layout, pipelines } = await this._distancePipelines();
 
         const points = this._asStorage('dist:points', job.points, count * 3);
@@ -452,7 +486,96 @@ export class WebGPUChoresBackend {
         pass.end();
         device.queue.submit([encoder.finish()]);
 
-        return new Float32Array(await this._readback(out, count * 4, 'dist'));
+        if (job.readDistances === false) return { distances: null, gpuBuffer: out };
+        return { distances: new Float32Array(await this._readback(out, count * 4, 'dist')), gpuBuffer: out };
+    }
+
+    /**
+     * Hierarchical prefix sum (see `prefix_sum_u32.wgsl`). Every level is
+     * encoded into one compute pass; only the 4-byte total is read back unless
+     * `readValues` asks for the scanned array too.
+     *
+     * @param {PrefixSumGpuJob} job
+     * @returns {Promise<PrefixSumGpuResult>}
+     */
+    async prefixSumU32(job) {
+        const { count } = job;
+        if (count > MAX_DISPATCH_ELEMENTS) {
+            throw new Error(`[gpu-chores] prefix_sum_u32 supports at most ${MAX_DISPATCH_ELEMENTS} elements, got ${count}`);
+        }
+        const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC;
+        if (count === 0) {
+            return { values: new Uint32Array(0), total: 0, gpuBuffer: this._scratch('scan:out', 4, usage) };
+        }
+        const { bindGroupLayout: layout, pipelines } = await this._prefixSumPipelines();
+        const device = this._gpu();
+
+        const input = this._asStorage('scan:data', job.data, count);
+        const output = this._scratch('scan:out', count * 4, usage);
+
+        /** @type {Array<{ values: GPUBuffer, out: GPUBuffer, sums: GPUBuffer, scannedSums: GPUBuffer | null, n: number, blocks: number, bindGroup: GPUBindGroup, addBindGroup: GPUBindGroup | null }>} */
+        const levels = [];
+        let levelValues = input;
+        let levelOut = output;
+        let n = count;
+        for (let depth = 0; ; depth++) {
+            const blocks = Math.ceil(n / WG);
+            const sums = this._scratch(`scan:sums:${depth}`, blocks * 4, usage);
+            const params = this._scratch(`scan:params:${depth}`, 16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+            const inclusive = depth === 0 && job.inclusive ? 1 : 0;
+            device.queue.writeBuffer(params, 0, new Uint32Array([n, inclusive, 0, 0]));
+            const scannedSums = blocks > 1 ? this._scratch(`scan:scanned:${depth}`, blocks * 4, usage) : null;
+            /** @param {GPUBuffer} sumsBinding */
+            const group = (sumsBinding) => device.createBindGroup({
+                layout,
+                entries: [
+                    { binding: 0, resource: { buffer: levelValues } },
+                    { binding: 1, resource: { buffer: levelOut } },
+                    { binding: 2, resource: { buffer: sumsBinding } },
+                    { binding: 3, resource: { buffer: params } },
+                ],
+            });
+            levels.push({
+                values: levelValues,
+                out: levelOut,
+                sums,
+                scannedSums,
+                n,
+                blocks,
+                bindGroup: group(sums),
+                addBindGroup: scannedSums ? group(scannedSums) : null,
+            });
+            if (blocks === 1) break;
+            levelValues = sums;
+            // Only consumed by the next level's bind group, built next iteration.
+            levelOut = /** @type {GPUBuffer} */ (scannedSums);
+            n = blocks;
+        }
+
+        const encoder = device.createCommandEncoder();
+        const pass = encoder.beginComputePass();
+        // Down: scan every level and emit its block totals.
+        pass.setPipeline(pipelines.block_scan);
+        for (const level of levels) {
+            pass.setBindGroup(0, level.bindGroup);
+            pass.dispatchWorkgroups(level.blocks);
+        }
+        // Up: fold each level's scanned block totals back into its output.
+        pass.setPipeline(pipelines.add_offsets);
+        for (let i = levels.length - 2; i >= 0; i--) {
+            const level = /** @type {(typeof levels)[number]} */ (levels[i]);
+            pass.setBindGroup(0, /** @type {GPUBindGroup} */ (level.addBindGroup));
+            pass.dispatchWorkgroups(level.blocks);
+        }
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+
+        // The deepest level is a single block: its total is the grand total.
+        const deepest = /** @type {(typeof levels)[number]} */ (levels[levels.length - 1]);
+        const total = new Uint32Array(await this._readback(deepest.sums, 4, 'scan:total'))[0] ?? 0;
+        if (job.readValues === false) return { values: null, total, gpuBuffer: output };
+        const values = new Uint32Array(await this._readback(output, count * 4, 'scan:values'));
+        return { values: values.subarray(0, count), total, gpuBuffer: output };
     }
 
     /** @returns {void} */
@@ -466,6 +589,7 @@ export class WebGPUChoresBackend {
         this._reduce = null;
         this._compact = null;
         this._distance = null;
+        this._prefixSum = null;
         breadcrumb('webgpu-backend-disposed');
         // The device belongs to the renderer that lent it to us — never destroyed here.
         this.device = null;

@@ -15,7 +15,7 @@ function testLowTier() {
 }
 
 function testMediumDesktop() {
-    const opts = getWebGLContextOptions('medium', { isMobile: false, prefersLowPower: false });
+    const opts = getWebGLContextOptions('medium', { isMobile: false, prefersLowPower: false, isSafari: false });
     assert.equal(opts.powerPreference, 'high-performance');
     assert.equal(opts.desynchronized, true);
     assert.equal(opts.antialias, false);
@@ -27,10 +27,18 @@ function testUltraStability() {
     assert.equal(opts.desynchronized, false);
 }
 
-function testMobileSkipsDesync() {
-    const opts = getWebGLContextOptions('high', { isMobile: true, prefersLowPower: true });
-    assert.equal(opts.desynchronized, false);
-    assert.equal(opts.powerPreference, 'high-performance');
+function testMobileProfile() {
+    // Mobile: low-latency present + efficiency GPU on every tier.
+    for (const tier of ['low', 'medium', 'high', 'ultra']) {
+        const opts = getWebGLContextOptions(tier, { isMobile: true, prefersLowPower: true, isSafari: false });
+        assert.equal(opts.desynchronized, true, tier);
+        assert.equal(opts.powerPreference, 'low-power', tier);
+        assert.equal(opts.antialias, false, tier);
+    }
+    // iOS Safari keeps the compositor-synchronised path.
+    const safari = getWebGLContextOptions('high', { isMobile: true, prefersLowPower: true, isSafari: true });
+    assert.equal(safari.desynchronized, false);
+    assert.equal(safari.powerPreference, 'low-power');
 }
 
 function testSimpleDebugPreserveBuffer() {
@@ -57,7 +65,7 @@ function testDevOverrides() {
 testLowTier();
 testMediumDesktop();
 testUltraStability();
-testMobileSkipsDesync();
+testMobileProfile();
 testSimpleDebugPreserveBuffer();
 testDevOverrides();
 console.log('WebGL context option tests passed');

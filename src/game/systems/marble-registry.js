@@ -56,6 +56,21 @@ import { mountMarblePicker } from '../../marbles/marble-picker.js';
  *   }} MarbleRegistryHost
  */
 
+/** Upper bound for `?stressMarbles=N`. */
+export const MAX_STRESS_MARBLES = 1000;
+
+/**
+ * Ballast marble count from `?stressMarbles=N` (dev only; 0 when absent).
+ * @param {string} [search]
+ * @returns {number}
+ */
+export function getStressMarbleCount(search = typeof window !== 'undefined' ? window.location.search : '') {
+    const raw = new URLSearchParams(search).get('stressMarbles');
+    if (raw === null) return 0;
+    const n = raw === '' ? 500 : Math.floor(Number(raw));
+    return Number.isFinite(n) ? Math.max(0, Math.min(MAX_STRESS_MARBLES, n)) : 0;
+}
+
 // Tuned for a musical pitch shift rather than a physically literal speed of sound
 // (marble speeds top out well under this).
 const DOPPLER_SPEED_OF_SOUND = 40;
@@ -138,48 +153,7 @@ export class MarbleRegistry {
                 z: baseSpawn.z + slot.z,
             };
 
-            // CCD: boosted marbles move far enough per step to tunnel thin walls.
-            const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
-                .setTranslation(pos.x, pos.y, pos.z)
-                .setCanSleep(false)
-                .setCcdEnabled(true);
-
-            if (info.gravityScale !== undefined) bodyDesc.setGravityScale(info.gravityScale);
-            if (info.linearDamping !== undefined) bodyDesc.setLinearDamping(info.linearDamping);
-            if (info.angularDamping !== undefined) bodyDesc.setAngularDamping(info.angularDamping);
-
-            let rigidBody;
-            let collider = null;
-
-            if (g.physicsBackend?.isWorkerMode?.()) {
-                rigidBody = g.physicsBackend.registerBody({
-                    type: 'dynamic',
-                    translation: [pos.x, pos.y, pos.z],
-                    rotation: [0, 0, 0, 1],
-                    collider: {
-                        type: 'ball',
-                        radius,
-                        density: info.density,
-                        friction: info.friction !== undefined ? info.friction : undefined,
-                        restitution: info.restitution !== undefined ? info.restitution : 0.5,
-                    },
-                    gravityScale: info.gravityScale,
-                    linearDamping: info.linearDamping,
-                    angularDamping: info.angularDamping,
-                    canSleep: false,
-                    ccd: true,
-                });
-            } else {
-                rigidBody = g.world.createRigidBody(bodyDesc);
-
-                const colliderDesc = RAPIER.ColliderDesc.ball(radius)
-                    .setRestitution(info.restitution !== undefined ? info.restitution : 0.5);
-
-                if (info.density) colliderDesc.setDensity(info.density);
-                if (info.friction !== undefined) colliderDesc.setFriction(info.friction);
-
-                collider = g.world.createCollider(colliderDesc, rigidBody);
-            }
+            const { rigidBody, collider } = this._createMarbleBody(pos, info, radius);
 
             const entity = g.Filament.EntityManager.get().create();
 
@@ -264,10 +238,158 @@ export class MarbleRegistry {
             this._applyMarbleMaterialOverrides(marbleObj, info);
         });
 
+        this.spawnStressMarbles(baseSpawn, getStressMarbleCount());
+
         g.currentMarbleIndex = 0;
         g.playerMarble = g.marbles[0] ?? null;
         if (g.selectedEl && g.playerMarble) g.selectedEl.textContent = `Selected: ${g.playerMarble.name}`;
         this.updateActiveMarbleLight();
+    }
+
+    /**
+     * Dev stress harness (`?stressMarbles=N`): N ballast marbles in a grid
+     * above the spawn, on the cheapest render path (simplified material tier,
+     * LOD2 mesh, no shadow casting, no CCD, sleep allowed). They are real
+     * `game.marbles` entries, so every per-marble system — transform sync, LOD,
+     * material tiers, culling, ability targeting — sees the full count. Used
+     * by the 500-marble acceptance run in `docs/RENDER_BACKENDS.md`.
+     *
+     * @param {{ x: number, y: number, z: number }} baseSpawn
+     * @param {number} count
+     * @returns {number} Marbles spawned.
+     */
+    spawnStressMarbles(baseSpawn, count) {
+        const g = this.game;
+        if (count <= 0 || !marblesInfo.length) return 0;
+        const radius = 0.5;
+        const spacing = 1.3;
+        const side = Math.ceil(Math.sqrt(Math.min(count, 100)));
+        const lodMesh = g.marbleLodMeshes?.[2] ?? g.marbleLodMeshes?.[1];
+        const vb = lodMesh?.vb ?? g.sphereVb;
+        const ib = lodMesh?.ib ?? g.sphereIb;
+        const PrimitiveType = g.Filament['RenderableManager$PrimitiveType'];
+
+        for (let i = 0; i < count; i++) {
+            const info = /** @type {MarbleInfo} */ (marblesInfo[i % marblesInfo.length]);
+            const layer = Math.floor(i / (side * side));
+            const inLayer = i % (side * side);
+            const pos = {
+                x: baseSpawn.x + ((inLayer % side) - (side - 1) / 2) * spacing,
+                y: baseSpawn.y + 3 + layer * spacing,
+                z: baseSpawn.z + (Math.floor(inLayer / side) - (side - 1) / 2) * spacing,
+            };
+            const ballast = { ...info, radius };
+            const { rigidBody, collider } = this._createMarbleBody(pos, ballast, radius, { ccd: false, canSleep: true });
+            const entity = g.Filament.EntityManager.get().create();
+            const presetName = info.materialType || 'polishedMarble';
+            const { instance: matInstance, preset } = createMarbleMaterialInstance(
+                g,
+                presetName,
+                info.color,
+                MATERIAL_TIER.SIMPLIFIED,
+            );
+            g.Filament.RenderableManager.Builder(1)
+                .boundingBox({ center: [0, 0, 0], halfExtent: [radius, radius, radius] })
+                .material(0, matInstance)
+                .geometry(0, PrimitiveType.TRIANGLES, vb, ib)
+                .receiveShadows(true)
+                .castShadows(false)
+                .build(g.engine, entity);
+            g.scene.addEntity(entity);
+
+            /** @type {MarbleObject} */
+            const marbleObj = {
+                id: info.id,
+                name: `Stress ${i + 1}`,
+                isRival: false,
+                isStress: true,
+                rigidBody,
+                collider,
+                entity,
+                scale: 1,
+                baseScale: 1,
+                baseRadius: radius,
+                baseRestitution: info.restitution !== undefined ? info.restitution : 0.5,
+                baseFriction: info.friction !== undefined ? info.friction : 0.5,
+                baseDensity: info.density,
+                color: [...info.color],
+                originalColor: [...info.color],
+                initialPos: pos,
+                respawnPos: { ...pos },
+                scoredGoals: new Set(),
+                baseGravityScale: info.gravityScale !== undefined ? info.gravityScale : 1.0,
+                originalGravityScale: info.gravityScale !== undefined ? info.gravityScale : 1.0,
+                materialPreset: { ...(preset || {}) },
+                materialPresetName: presetName,
+                matInstance,
+                _materialTier: MATERIAL_TIER.SIMPLIFIED,
+                geometry: 'sphere',
+                lodMeshes: g.marbleLodMeshes,
+                lodLevel: lodMesh?.level ?? 1,
+            };
+            g.marbles.push(marbleObj);
+            g.dynamicBodies.add(rigidBody);
+        }
+        console.info(`[STRESS] Spawned ${count} ballast marbles (?stressMarbles)`);
+        return count;
+    }
+
+    /**
+     * Dynamic ball body (+ collider on the main thread) for one marble.
+     * @param {{ x: number, y: number, z: number }} pos
+     * @param {MarbleInfo} info
+     * @param {number} radius
+     * @param {{ ccd?: boolean, canSleep?: boolean }} [flags] Stress ballast turns CCD off and allows sleep.
+     * @returns {{ rigidBody: MarbleObject['rigidBody'], collider: NonNullable<MarbleObject['collider']> | null }}
+     */
+    _createMarbleBody(pos, info, radius, flags = {}) {
+        const g = this.game;
+        const ccd = flags.ccd ?? true;
+        const canSleep = flags.canSleep ?? false;
+        // CCD: boosted marbles move far enough per step to tunnel thin walls.
+        const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(pos.x, pos.y, pos.z)
+            .setCanSleep(canSleep)
+            .setCcdEnabled(ccd);
+
+        if (info.gravityScale !== undefined) bodyDesc.setGravityScale(info.gravityScale);
+        if (info.linearDamping !== undefined) bodyDesc.setLinearDamping(info.linearDamping);
+        if (info.angularDamping !== undefined) bodyDesc.setAngularDamping(info.angularDamping);
+
+        let rigidBody;
+        let collider = null;
+
+        if (g.physicsBackend?.isWorkerMode?.()) {
+            rigidBody = g.physicsBackend.registerBody({
+                type: 'dynamic',
+                translation: [pos.x, pos.y, pos.z],
+                rotation: [0, 0, 0, 1],
+                collider: {
+                    type: 'ball',
+                    radius,
+                    density: info.density,
+                    friction: info.friction !== undefined ? info.friction : undefined,
+                    restitution: info.restitution !== undefined ? info.restitution : 0.5,
+                },
+                gravityScale: info.gravityScale,
+                linearDamping: info.linearDamping,
+                angularDamping: info.angularDamping,
+                canSleep,
+                ccd,
+            });
+        } else {
+            rigidBody = g.world.createRigidBody(bodyDesc);
+
+            const colliderDesc = RAPIER.ColliderDesc.ball(radius)
+                .setRestitution(info.restitution !== undefined ? info.restitution : 0.5);
+
+            if (info.density) colliderDesc.setDensity(info.density);
+            if (info.friction !== undefined) colliderDesc.setFriction(info.friction);
+
+            collider = g.world.createCollider(colliderDesc, rigidBody);
+        }
+
+        return { rigidBody, collider };
     }
 
     /**
