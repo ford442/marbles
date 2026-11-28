@@ -137,6 +137,7 @@ async function testPublishPostsToConfiguredApi() {
     assert.ok(capturedBody.mapJson.includes('"zones"'));
     assert.deepEqual(capturedBody.solution, SOLUTION, 'the solution travels with the map');
     assert.equal(capturedBody.title, 'My map');
+    assert.equal(capturedBody.displayName, 'Player-5555', 'the author is named on the board');
 
     globalThis.fetch = async () => ({
         ok: false, status: 422,

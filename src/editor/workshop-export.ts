@@ -1,6 +1,6 @@
 import { serializeMapJson, parseMapJson } from './map-document.ts';
 import { resolveAssetModelPath } from '../assets/model-paths.js';
-import { getApiUrl, isCloudEnabled, getDeviceId } from '../game/network/cloud-client.ts';
+import { getApiUrl, isCloudEnabled, getDeviceId, getDisplayName } from '../game/network/cloud-client.ts';
 import { isPrimitiveZone } from '../levels/map-normalize.js';
 import type { EditorMap } from './map-document.ts';
 
@@ -316,6 +316,7 @@ export async function publishWorkshopLevel(
         body: JSON.stringify({
             mapJson: serializeMapJson(map),
             solution,
+            displayName: getDisplayName(),
             ...(meta.title ? { title: meta.title } : {}),
             ...(meta.description ? { description: meta.description } : {}),
         }),

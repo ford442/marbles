@@ -1,8 +1,20 @@
 # ADR: Workshop Platform — Data Model and Moderation
 
-**Status:** Proposed — July 2026  
+**Status:** Implemented (JSON publish with a verified solution) — November 2026; proposed July 2026  
 **Epic:** [product-epic.md](./product-epic.md) (Workstream 1)  
 **Related:** [map-editor.md](./map-editor.md), [level-pipeline.md](./level-pipeline.md), [backend/README.md](../../backend/README.md)
+
+## As built (November 2026)
+
+The shipped flow is simpler than the ZIP / signed-URL design below, which remains the plan for maps that bundle GLB assets:
+
+- **Publish** `POST /v1/marbles/workshop` takes `{ mapJson, solution: { marbleId, inputs (m3i1), claimedSteps }, title?, description?, tags? }` straight from the editor. The server validates `mapJson` against `map-schema.json` (unknown zone types are errors), then **replays the solution** in the headless sim (`server/ghost-verifier.mjs`); a map that can't be finished is rejected. Maps are data-only JSON: `model` zones must reference shipped assets.
+- **Moderation queue:** `pending` (playable by link, not listed) → `approved` (listed) · `rejected` / `removed` (404). Approved maps go back to the queue as `flagged` after N distinct reports (`POST …/{id}/report`, default 3). Admin routes need `X-Admin-Token`.
+- **Rate limits:** per device token and per IP (publish 5/day/device, 20/day/IP; runs; reports), in-process token buckets.
+- **Play:** `?map=workshop:<id>` registers the map as level `workshop:<id>`; `&ranked=1` plays a ranked run on its verified leaderboard. See [ghost-racing.md](./ghost-racing.md).
+- **Typed models:** pydantic v2 records for maps, runs/ghosts, moderation items, reports and seasons (`backend/storage/models_marbles.py`); map *content* stays validated by the JSON Schema (single source of truth).
+
+Details: [backend/README.md](../../backend/README.md).
 
 ## Context
 
@@ -131,12 +143,12 @@ Reuse device UUID bearer tokens from campaign sync. Optional future: OAuth link 
 
 ## Implementation checklist (P1 → P2)
 
-- [ ] `WorkshopLoader` client module: fetch ZIP → extract in memory → `registerCustomLevel`
-- [ ] Catalog UI tab + `?map=workshop:<id>` routing in level loader
-- [ ] FastAPI routes + GCS signed URLs
-- [ ] Python validator sharing rules with `validate-assets.cjs`
-- [ ] Editor **Publish** button (progress, error surfacing)
-- [ ] Report/takedown admin script or minimal dashboard
+- [x] `?map=workshop:<id>` routing (`src/levels/launch-link.ts`, JSON maps; ZIP packages still import locally)
+- [ ] Catalog UI "Community" tab (the listing API exists)
+- [x] FastAPI routes (JSON body; GCS signed URLs not needed for JSON-only maps)
+- [x] Python validator sharing rules with `validate-assets.cjs` (`services/map_validation.py`)
+- [x] Editor **Publish** button with a verified solution, error surfacing
+- [x] Report + moderation queue + admin routes (no dashboard yet)
 
 ## References
 

@@ -24,6 +24,8 @@
 | Level lifecycle | `src/game/systems/level-loader.ts` | `src/init/level-loader.js`, `src/init/cleanup.js` runtime slices | Injected physics, marble, asset, and catalog dependencies |
 | Levels catalog | `assets/manifest.json` + `src/levels/catalog.js` | `src/levels.ts` (dev only) | JSON production path — see [level-pipeline.md](./level-pipeline.md); chapters — [campaign.md](./campaign.md) |
 | Map editor | `src/editor/` | — | `?editor=1` — see [map-editor.md](./map-editor.md) |
+| Ranked runs / ghosts | `src/game/ranked/` + `server/verify-run.ts` | `RankedRun` (lazy chunk) driven by `sync.ts` | Server-verified runs, ghost racing — see [ghost-racing.md](./ghost-racing.md) |
+| Workshop / cloud API | `backend/storage/` + `src/game/network/ranked-api.ts` | — | Publish, moderation, leaderboards, seasons — see [workshop-platform.md](./workshop-platform.md), [library-evaluation.md](./library-evaluation.md) |
 
 ### `src/game-loop/` layout (canonical)
 
