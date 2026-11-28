@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Ghost / run verifier CLI — spawned by the FastAPI backend
- * (backend/storage/services/run_verify.py) for every ranked run and every
+ * (backend/storage/services/verifier.py) for every ranked run and every
  * workshop publish.
  *
  *   echo '{"map": {...}, "marbleId": "classic_red", "inputs": "m3i1:..."}' \

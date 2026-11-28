@@ -24,7 +24,15 @@ export async function sha256Hex(text: string): Promise<string> {
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Hash of an authored map definition (the JSON file / workshop mapJson, parsed). */
+/**
+ * Hash of an authored map definition (the JSON file / workshop mapJson,
+ * parsed). Top-level keys starting with `_` are runtime annotations (the
+ * asset registry's `_manifestMeta`, editor scratch) and are left out.
+ */
 export function mapHash(mapDef: unknown): Promise<string> {
+    if (mapDef && typeof mapDef === 'object' && !Array.isArray(mapDef)) {
+        const authored = Object.fromEntries(Object.entries(mapDef).filter(([k]) => !k.startsWith('_')));
+        return sha256Hex(canonicalJson(authored));
+    }
     return sha256Hex(canonicalJson(mapDef));
 }

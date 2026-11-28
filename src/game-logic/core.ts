@@ -32,7 +32,7 @@ export type GameLogicCoreHost =
         | 'dynamicObjects' | 'movingPlatforms' | 'rotatingPlatforms' | 'checkpoints' | 'powerUps'
         | 'activeEffects' | '_rewindHead' | '_rewindCount' | '_cameraState'
         | 'combo' | 'comboTimer' | 'comboEl' | 'combobarContainerEl' | 'score' | 'scoreEl'>
-    & Pick<FrameExtras, 'ghostReplay' | 'collectiblesCollected' | 'isGrounded'>
+    & Pick<FrameExtras, 'ghostReplay' | 'collectiblesCollected' | 'isGrounded' | 'rankedRun'>
     & Pick<InputSystem, 'getWallContact'>
     & Pick<MarbleRegistry, 'resetPlayerAbilityState'>
     & Pick<ZoneVisuals, 'triggerGoalCompletionEffect'>
@@ -505,9 +505,13 @@ export class GameLogicCore {
             }
         }
 
+        // A ranked run's finish and time are RunSim's (what the server replays).
+        const ranked = this.game.rankedRun?.active ? this.game.rankedRun : null
+        if (ranked) allGoalsScored = ranked.finished
+
         if (allGoalsScored && !this.game.levelComplete) {
             this.game.levelComplete = true
-            const completionTime = (Date.now() - this.game.levelStartTime) / 1000
+            const completionTime = ranked ? ranked.timeSec : (Date.now() - this.game.levelStartTime) / 1000
 
             let newRecord = false
             if (this.game.ghostReplay?.saveBestRecording(this.game.currentLevel, completionTime)) {

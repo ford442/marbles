@@ -42,7 +42,7 @@ import { mountMarblePicker } from '../../marbles/marble-picker.js';
  *     | 'hasDoubleJumped' | 'jumpCount' | 'isChargingJump' | 'jumpCharge' | 'isChargingStomp' | 'isStomping'
  *     | 'isChargingDash' | 'dashCharge' | 'isChargingAirDash' | 'isGrappling' | 'grappleTargetBody'
  *     | 'portalA' | 'portalB' | 'activeMissiles' | 'activeBombs' | 'activeBlackHoles'>
- *   & Pick<import('../../types/frame-host.ts').FrameExtras, 'ghostReplay' | 'showTrickMessage'>
+ *   & Pick<import('../../types/frame-host.ts').FrameExtras, 'ghostReplay' | 'showTrickMessage' | 'rankedRun'>
  *   & Pick<import('../../types/settings.ts').SettingsContext, 'settings'>
  *   & Pick<import('./physics-world.ts').PhysicsWorldHost, 'physicsBackend'>
  *   & Pick<import('../../marble-lod.js').MarbleLodMeshHost, 'marbleLodMeshes'>
@@ -481,6 +481,11 @@ export class MarbleRegistry {
     respawnToLastCheckpoint() {
         const g = this.game;
         if (!g.playerMarble) return;
+        // In a ranked run a manual respawn is a recorded input, applied by RunSim.
+        if (g.rankedRun?.active) {
+            g.rankedRun.requestRespawn();
+            return;
+        }
 
         const m = g.playerMarble;
         const respawn = m.respawnPos || m.initialPos;

@@ -50,6 +50,10 @@ export class GameLoopDynamics {
                 // Cache transform manager once for platform/object/collectible updates
                 const tcm = this.game.engine.getTransformManager()
         
+                // A ranked run poses kinematics itself, once per fixed step, from
+                // its own simulated time; the frame only draws where they are.
+                const ranked = this.game.rankedRun?.active ? this.game.rankedRun : null
+
                 for (const p of this.game.movingPlatforms) {
                     let x = p.initialPos.x
                     let y = p.initialPos.y
@@ -61,8 +65,8 @@ export class GameLoopDynamics {
                     if (p.type === 'vertical') y = p.center + offset
                     if (p.type === 'depth') z = p.center + offset
         
-                    const t = { x, y, z }
-                    p.rigidBody.setNextKinematicTranslation(t)
+                    const t = ranked ? p.rigidBody.translation() : { x, y, z }
+                    if (!ranked) p.rigidBody.setNextKinematicTranslation(t)
         
                     const sx = p.halfExtents.x * 2
                     const sy = p.halfExtents.y * 2
@@ -84,13 +88,13 @@ export class GameLoopDynamics {
                 }
         
                 for (const p of this.game.rotatingPlatforms) {
-                    if (!this.game.timeStopActive) {
+                    if (!this.game.timeStopActive && !ranked) {
                         p.angle += p.speed
                     }
                     // Assuming Y axis rotation for now as per createRotatingBox
-                    const q = quatFromEuler(0, p.angle, 0)
+                    const q = ranked ? p.rigidBody.rotation() : quatFromEuler(0, p.angle, 0)
         
-                    p.rigidBody.setNextKinematicRotation(q)
+                    if (!ranked) p.rigidBody.setNextKinematicRotation(q)
         
                     const sx = p.halfExtents.x * 2
                     const sy = p.halfExtents.y * 2
@@ -112,12 +116,19 @@ export class GameLoopDynamics {
                 }
         
                 // Level Format v2 movers/spinners/triggers (sim-time driven).
-                this.game.zoneScope?.tick(
-                    this.game,
-                    this.game.simDt ?? 0,
-                    (entry, pose) => setPrimitiveTransform(this.game, entry.entity, pose, entry.halfExtents),
-                    Boolean(this.game.timeStopActive),
-                )
+                if (ranked) {
+                    ranked.syncVisuals(
+                        this.game.zoneScope,
+                        (entry, pose) => setPrimitiveTransform(this.game, entry.entity, pose, entry.halfExtents),
+                    )
+                } else {
+                    this.game.zoneScope?.tick(
+                        this.game,
+                        this.game.simDt ?? 0,
+                        (entry, pose) => setPrimitiveTransform(this.game, entry.entity, pose, entry.halfExtents),
+                        Boolean(this.game.timeStopActive),
+                    )
+                }
 
                 this.game.updateGrapple()
         

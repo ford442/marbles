@@ -33,7 +33,12 @@ export interface RunCheckpoint {
     halfExtents: Vec3;
 }
 
-export type RunHost = HeadlessLevel & { checkpoints: RunCheckpoint[] };
+/** The headless level a run steps, plus the state lists it reads (mirrored by bindGameState). */
+export type RunHost = HeadlessLevel & {
+    checkpoints: RunCheckpoint[];
+    dynamicObjects: Array<{ rigidBody: RAPIER.RigidBody }>;
+    simKernels?: SimKernels | null;
+};
 
 export interface RunWorld {
     host: RunHost;
