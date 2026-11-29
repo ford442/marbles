@@ -2,10 +2,10 @@
   "tutorial_extreme": {
     "decision": "archive",
     "file": "assets/maps/tutorial_extreme.json",
-    "reason": "Prototype mechanics are not implemented by the runtime zone registry. Its v1 \"ramp\" stamp (angle/length) was renamed legacy_ramp when v2 claimed \"ramp\" as a primitive.",
+    "reason": "Prototype mechanics are not implemented by the runtime zone registry. Its v1 \"ramp\" stamp (angle/length) was renamed legacy_ramp when v2 claimed \"ramp\" as a primitive. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
     "missing_handlers": [
-      "boost_pad",
       "hazard",
+      "legacy_boost_pad",
       "legacy_ramp",
       "platform",
       "spiral_drop",
@@ -17,11 +17,11 @@
   "slalom_extreme": {
     "decision": "archive",
     "file": "assets/maps/slalom_extreme.json",
-    "reason": "Prototype branching, trap, boost-chain, and plunge mechanics are not implemented.",
+    "reason": "Prototype branching, trap, boost-chain, and plunge mechanics are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
     "missing_handlers": [
       "banked_turn",
       "boost_chain",
-      "boost_pad",
+      "legacy_boost_pad",
       "merge",
       "plunge",
       "spiral_drop",
@@ -32,12 +32,12 @@
   "staircase_extreme": {
     "decision": "archive",
     "file": "assets/maps/staircase_extreme.json",
-    "reason": "Prototype fork, freefall, trap-stair, platform, and spiral-staircase mechanics are not implemented.",
+    "reason": "Prototype fork, freefall, trap-stair, platform, and spiral-staircase mechanics are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
     "missing_handlers": [
-      "boost_pad",
       "double_helix",
       "fork",
       "freefall",
+      "legacy_boost_pad",
       "platform",
       "spiral_staircase",
       "trap_stair"
@@ -46,15 +46,15 @@
   "volcano_run_extreme": {
     "decision": "archive",
     "file": "assets/maps/volcano_run_extreme.json",
-    "reason": "Prototype heat, eruption, tsunami, collapsing-platform, and boss-caldera systems are not implemented.",
+    "reason": "Prototype heat, eruption, tsunami, collapsing-platform, and boss-caldera systems are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
     "missing_handlers": [
-      "boost_pad",
       "boss_caldera",
       "bridge",
       "collapsing_platform",
       "eruption_zone",
       "heat_zone",
       "lava_tsunami_zone",
+      "legacy_boost_pad",
       "magma_spiral",
       "stairs",
       "victory_ramp"

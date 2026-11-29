@@ -243,7 +243,17 @@ export type MapSchema = {
  * This interface was referenced by map-schema.json
  * via the `definition` "zone".
  */
-export type Zone = BoxZone | RampZone | MoverZone | SpinnerZone | TriggerZone | StampZone;
+export type Zone =
+    | BoxZone
+    | RampZone
+    | MoverZone
+    | SpinnerZone
+    | TriggerZone
+    | BoostPadZone
+    | TeleporterZone
+    | MagnetZone
+    | RailZone
+    | StampZone;
 /**
  * @minItems 3
  * @maxItems 3
@@ -273,6 +283,94 @@ export type Vec3 =
  * via the `definition` "positiveVec3".
  */
 export type PositiveVec3 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * [x, y, z] (v2) or {x, y, z}
+ */
+export type Vec31 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * Full extents, each > 0
+ */
+export type PositiveVec31 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * [x, y, z] (v2) or {x, y, z}
+ */
+export type Vec32 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * [x, y, z] (v2) or {x, y, z}
+ */
+export type Vec33 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * [x, y, z] (v2) or {x, y, z}
+ */
+export type Vec34 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * Full extents, each > 0
+ */
+export type PositiveVec32 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * [x, y, z] (v2) or {x, y, z}
+ */
+export type Vec35 =
+    | [number, number, number]
+    | {
+          x: number;
+          y: number;
+          z: number;
+          [k: string]: unknown | undefined;
+      };
+/**
+ * Full extents, each > 0
+ */
+export type PositiveVec33 =
     | [number, number, number]
     | {
           x: number;
@@ -484,6 +582,124 @@ export interface TriggerZone {
         setVelocity?: Vec3;
         respawn?: true;
     };
+}
+/**
+ * Speed pad: a marble passing over it gains strength m/s along dir (Δv, mass-independent)
+ *
+ * This interface was referenced by map-schema.json
+ * via the `definition` "boostPadZone".
+ */
+export interface BoostPadZone {
+    type: 'boost_pad';
+    pos: Vec31;
+    size?: PositiveVec31;
+    rot?: Rotation;
+    dir?: Vec32;
+    /**
+     * Δv in m/s (default 10)
+     */
+    strength?: number;
+    /**
+     * Seconds before the same marble can be boosted again while it stays on the pad (default 0.5)
+     */
+    cooldown?: number;
+    color?: Color;
+}
+/**
+ * Paired portals: entering the volume at pos moves the marble to exit (and back, when twoWay)
+ *
+ * This interface was referenced by map-schema.json
+ * via the `definition` "teleporterZone".
+ */
+export interface TeleporterZone {
+    type: 'teleporter';
+    pos: Vec33;
+    exit: Vec34;
+    size?: PositiveVec32;
+    /**
+     * The exit is also an entrance back to pos (default false)
+     */
+    twoWay?: boolean;
+    /**
+     * Keep the marble's velocity through the portal (default true)
+     */
+    keepVelocity?: boolean;
+    exitVelocity?: Vec35;
+    color?: Color;
+    exitColor?: Color;
+}
+/**
+ * Inverse-power attractor (strength > 0) or repeller (< 0), MarblePhysics computeForceField
+ *
+ * This interface was referenced by map-schema.json
+ * via the `definition` "magnetZone".
+ */
+export interface MagnetZone {
+    type: 'magnet';
+    pos: Vec3;
+    /**
+     * Acceleration in m/s² at 1 m (scaled by 1/d^falloff); negative repels
+     */
+    strength: number;
+    /**
+     * No effect beyond this distance (default 8)
+     */
+    radius?: number;
+    /**
+     * Distance exponent (default 2)
+     */
+    falloff?: number;
+    /**
+     * Distance clamp near the core (default 0.75)
+     */
+    minDist?: number;
+    size?: PositiveVec33;
+    /**
+     * The core is a solid block (default false: visual only)
+     */
+    solid?: boolean;
+    color?: Color;
+}
+/**
+ * Grind rail: a marble within radius of the polyline is held on it by a spring (closestPointOnSegment + computeSpringForce) and optionally driven along it
+ *
+ * This interface was referenced by map-schema.json
+ * via the `definition` "railZone".
+ */
+export interface RailZone {
+    type: 'rail';
+    /**
+     * Rail polyline; the marble's centre rides on it
+     *
+     * @minItems 2
+     * @maxItems 64
+     */
+    path: [Vec3, Vec3, ...Vec3[]];
+    /**
+     * Capture / release distance from the rail (default 1.2)
+     */
+    radius?: number;
+    /**
+     * Spring stiffness, (m/s²)/m (default 80)
+     */
+    stiffness?: number;
+    /**
+     * Spring damping along the pull axis (default 8)
+     */
+    damping?: number;
+    /**
+     * Drive the marble along the rail up to this speed in m/s (default 0: no drive)
+     */
+    speed?: number;
+    /**
+     * Drive acceleration in m/s² while below speed (default 20)
+     */
+    drive?: number;
+    /**
+     * Drive toward the first point instead of the last
+     */
+    reverse?: boolean;
+    color?: Color;
 }
 /**
  * Prebuilt zone stamp (any registered non-primitive type)

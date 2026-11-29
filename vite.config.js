@@ -95,6 +95,9 @@ const CROSS_ORIGIN_ISOLATION_HEADERS = {
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/marbles/',
+  // Module workers: the editor's autopilot check builds levels, which loads
+  // factory zones through dynamic import() (needs code-splitting, not iife).
+  worker: { format: 'es' },
   server: {
     headers: CROSS_ORIGIN_ISOLATION_HEADERS,
   },

@@ -1,45 +1,29 @@
-# Marbles cloud save / ghost / leaderboard GCS operations
+# Marbles cloud save + replay / input-track / workshop-map validation helpers
 import base64
+import binascii
 import json
-import uuid
+import re
+import unicodedata
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
 
-from ..config import MARBLES_GHOST_MAX_BYTES, MARBLES_WORKSHOP_MAX_BYTES, STORAGE_MAP
+from ..config import STORAGE_MAP, get_settings
 from .map_validation import map_errors
-from ..io import run_io, _read_json_sync, _write_json_sync, INDEX_LOCK
-from ..models_marbles import CampaignSavePayload, GhostUploadPayload, LeaderboardEntry
+from ..io import run_io, INDEX_LOCK
+from ..models_marbles import CampaignSavePayload
+from ..stores import get_storage
 
 REPLAY_PREFIX = "m3g1:"
 REPLAY_MAGIC = b"M3G1"
 REPLAY_VERSION = 1
+INPUT_PREFIX = "m3i1:"
 MEDAL_RANK = {"bronze": 1, "silver": 2, "gold": 3, None: 0}
 
 
 def _progress_path(user_id: str) -> str:
     folder = STORAGE_MAP["marbles_progress"]["folder"]
     return f"{folder}{user_id}.json"
-
-
-def _ghost_path(ghost_id: str) -> str:
-    folder = STORAGE_MAP["marbles_ghost"]["folder"]
-    return f"{folder}{ghost_id}.txt"
-
-
-def _ghost_meta_path(ghost_id: str) -> str:
-    folder = STORAGE_MAP["marbles_ghost"]["folder"]
-    return f"{folder}{ghost_id}.meta.json"
-
-
-def _leaderboard_path(level_id: str) -> str:
-    folder = STORAGE_MAP["marbles_board"]["folder"]
-    return f"{folder}{level_id}.json"
-
-
-def _workshop_path(level_id: str) -> str:
-    folder = STORAGE_MAP["marbles_workshop"]["folder"]
-    return f"{folder}{level_id}.json"
 
 
 def _medal_rank(medal: str | None) -> int:
@@ -121,10 +105,12 @@ def merge_campaign_save(
     return merged
 
 
-def validate_replay_blob(blob: str, expected_level_id: str) -> None:
-    if not blob.startswith(REPLAY_PREFIX):
+def parse_replay_header(blob: str, max_bytes: int | None = None) -> str:
+    """Check an m3g1: position replay's envelope; return the level id in its header."""
+    if not isinstance(blob, str) or not blob.startswith(REPLAY_PREFIX):
         raise HTTPException(status_code=400, detail="Invalid replay prefix")
-    if len(blob.encode("utf-8")) > MARBLES_GHOST_MAX_BYTES:
+    cap = get_settings().ghost_max_bytes if max_bytes is None else max_bytes
+    if len(blob.encode("utf-8")) > cap:
         raise HTTPException(status_code=413, detail="Replay exceeds size cap")
 
     b64 = blob[len(REPLAY_PREFIX):]
@@ -141,16 +127,66 @@ def validate_replay_blob(blob: str, expected_level_id: str) -> None:
     level_id_len = raw[5]
     if len(raw) < 6 + level_id_len:
         raise HTTPException(status_code=400, detail="Truncated replay header")
-    level_id = raw[6:6 + level_id_len].decode("utf-8")
-    if level_id != expected_level_id:
+    try:
+        return raw[6:6 + level_id_len].decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid replay level id") from exc
+
+
+def validate_replay_blob(blob: str, expected_level_id: str) -> None:
+    if parse_replay_header(blob) != expected_level_id:
         raise HTTPException(status_code=400, detail="Replay level mismatch")
+
+
+def validate_input_track(inputs: str) -> None:
+    """Cheap checks on an m3i1: input track before any verifier is spawned."""
+    cap = get_settings().run_max_bytes
+    if len(inputs.encode("utf-8")) > cap:
+        raise HTTPException(status_code=413, detail=f"Input track exceeds {cap} bytes")
+    if not inputs.startswith(INPUT_PREFIX):
+        raise HTTPException(status_code=400, detail=f"Invalid input track prefix (expected {INPUT_PREFIX})")
+    b64 = inputs[len(INPUT_PREFIX):]
+    if not b64:
+        raise HTTPException(status_code=400, detail="Empty input track")
+    try:
+        base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid input track encoding") from exc
+
+
+_WS_RE = re.compile(r"\s+")
+
+
+def clean_text(value: str | None, max_len: int, multiline: bool = False) -> str:
+    """Strip control/format characters and trim; keeps newlines when multiline."""
+    if not value:
+        return ""
+    kept = []
+    for ch in str(value):
+        if multiline and ch == "\n":
+            kept.append(ch)
+        elif unicodedata.category(ch)[0] != "C":
+            kept.append(ch)
+        elif ch in "\t\r\n":
+            kept.append(" ")
+    text = "".join(kept)
+    if multiline:
+        lines = [_WS_RE.sub(" ", line).strip() for line in text.split("\n")]
+        text = "\n".join(lines).strip()
+    else:
+        text = _WS_RE.sub(" ", text).strip()
+    return text[:max_len]
+
+
+def clean_display_name(value: str | None, player_key: str) -> str:
+    return clean_text(value, 32) or f"Player-{player_key[:4].upper()}"
 
 
 async def get_progress(user_id: str) -> dict | None:
     path = _progress_path(user_id)
 
     def _read():
-        data = _read_json_sync(path)
+        data = get_storage().read_json(path)
         return data if isinstance(data, dict) else None
 
     return await run_io(_read)
@@ -161,76 +197,15 @@ async def put_progress(user_id: str, payload: CampaignSavePayload) -> dict:
 
     async with INDEX_LOCK:
         def _write():
-            existing = _read_json_sync(path)
+            store = get_storage()
+            existing = store.read_json(path)
             if not isinstance(existing, dict):
                 existing = None
             merged = merge_campaign_save(payload, existing)
-            _write_json_sync(path, merged)
+            store.write_json(path, merged)
             return merged
 
         return await run_io(_write)
-
-
-async def upload_ghost(user_id: str, payload: GhostUploadPayload) -> dict:
-    validate_replay_blob(payload.blob, payload.levelId)
-    ghost_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
-    display = (payload.displayName or f"Player-{user_id[-4:].upper()}")[:32]
-
-    meta = {
-        "ghostId": ghost_id,
-        "userId": user_id,
-        "levelId": payload.levelId,
-        "bestTime": payload.bestTime,
-        "displayName": display,
-        "submittedAt": now,
-    }
-
-    async with INDEX_LOCK:
-        def _store():
-            _write_json_sync(_ghost_meta_path(ghost_id), meta)
-            from ..client import bucket
-            blob = bucket.blob(_ghost_path(ghost_id))
-            blob.upload_from_string(payload.blob.strip(), content_type="text/plain")
-            return meta
-
-        stored = await run_io(_store)
-        await _maybe_update_leaderboard(payload.levelId, stored)
-        return {"ghostId": ghost_id, "bestTime": payload.bestTime, "levelId": payload.levelId}
-
-
-async def _maybe_update_leaderboard(level_id: str, entry: dict) -> None:
-    board_path = _leaderboard_path(level_id)
-
-    def _update():
-        board = _read_json_sync(board_path)
-        if not isinstance(board, list):
-            board = []
-        board.append(entry)
-        board.sort(key=lambda e: e.get("bestTime", float("inf")))
-        board = board[:3]
-        _write_json_sync(board_path, board)
-        return board
-
-    await run_io(_update)
-
-
-async def get_ghost(ghost_id: str) -> dict:
-    def _read():
-        meta = _read_json_sync(_ghost_meta_path(ghost_id))
-        if not isinstance(meta, dict):
-            return None
-        from ..client import bucket
-        blob = bucket.blob(_ghost_path(ghost_id))
-        if not blob.exists():
-            return None
-        meta["blob"] = blob.download_as_text()
-        return meta
-
-    result = await run_io(_read)
-    if not result:
-        raise HTTPException(status_code=404, detail="Ghost not found")
-    return result
 
 
 def validate_workshop_map_json(map_json: str) -> dict:
@@ -239,7 +214,7 @@ def validate_workshop_map_json(map_json: str) -> dict:
     Rejects oversized/garbage payloads, then runs the same map-schema.json
     rule set the editor and CI use (services/map_validation.py).
     """
-    if len(map_json.encode("utf-8")) > MARBLES_WORKSHOP_MAX_BYTES:
+    if len(map_json.encode("utf-8")) > get_settings().workshop_max_bytes:
         raise HTTPException(status_code=413, detail="Workshop level exceeds size cap")
 
     try:
@@ -255,57 +230,3 @@ def validate_workshop_map_json(map_json: str) -> dict:
         raise HTTPException(status_code=422, detail={"message": "Map failed validation", "errors": problems[:50]})
 
     return data
-
-
-async def publish_workshop_level(user_id: str, map_json: str) -> dict:
-    data = validate_workshop_map_json(map_json)
-    level_id = str(uuid.uuid4())
-    now = datetime.now(timezone.utc).isoformat()
-    record = {
-        "id": level_id,
-        "userId": user_id,
-        "name": str(data.get("name") or "Untitled Level")[:64],
-        "mapJson": map_json,
-        "publishedAt": now,
-    }
-
-    async with INDEX_LOCK:
-        def _store():
-            _write_json_sync(_workshop_path(level_id), record)
-            return record
-
-        return await run_io(_store)
-
-
-async def get_workshop_level(level_id: str) -> dict:
-    def _read():
-        data = _read_json_sync(_workshop_path(level_id))
-        return data if isinstance(data, dict) else None
-
-    result = await run_io(_read)
-    if not result:
-        raise HTTPException(status_code=404, detail="Workshop level not found")
-    return result
-
-
-async def get_leaderboard(level_id: str) -> list[LeaderboardEntry]:
-    board_path = _leaderboard_path(level_id)
-
-    def _read():
-        board = _read_json_sync(board_path)
-        return board if isinstance(board, list) else []
-
-    raw = await run_io(_read)
-    entries: list[LeaderboardEntry] = []
-    for idx, item in enumerate(raw[:3]):
-        entries.append(
-            LeaderboardEntry(
-                rank=idx + 1,
-                ghostId=item.get("ghostId", ""),
-                displayName=item.get("displayName", "Player"),
-                bestTime=item.get("bestTime", 0),
-                userId=item.get("userId", ""),
-                submittedAt=item.get("submittedAt", ""),
-            )
-        )
-    return entries

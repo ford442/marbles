@@ -1031,6 +1031,75 @@ export function getPhysicsBackend() {
     return _physicsBackend;
 }
 
+// ── Sim kernels (gameplay forces that must replay bit for bit) ───────────────
+
+/**
+ * The scalar kernels v2 primitives call every fixed step (magnet, rail). A
+ * ranked run pins one set for its whole length and records its `backend` in
+ * the input track; the server verifier loads the same backend (the same
+ * `.wasm` under Node, or the JS reference), so the forces replay exactly.
+ * @typedef {object} SimKernels
+ * @property {'wasm' | 'js'} backend
+ * @property {(fx: number, fy: number, fz: number, mx: number, my: number, mz: number, strength: number, falloffExp: number, minDist: number, maxDist: number, softening?: number) => Vec3} computeForceField
+ * @property {(mx: number, my: number, mz: number, ax: number, ay: number, az: number, restLength: number, stiffness: number, damping: number, vx: number, vy: number, vz: number) => Vec3} computeSpringForce
+ * @property {(p0x: number, p0y: number, p0z: number, p1x: number, p1y: number, p1z: number, qx: number, qy: number, qz: number) => Vec3} closestPointOnSegment
+ */
+
+/** @type {Readonly<SimKernels>} The JS reference kernels (what the WASM build is parity-tested against). */
+export const JS_SIM_KERNELS = Object.freeze({
+    backend: /** @type {'js'} */ ('js'),
+    computeForceField: (fx, fy, fz, mx, my, mz, strength, falloffExp, minDist, maxDist, softening = 0) =>
+        computeForceFieldScalar(fx, fy, fz, mx, my, mz, strength, falloffExp, minDist, maxDist, softening),
+    computeSpringForce: (mx, my, mz, ax, ay, az, restLength, stiffness, damping, vx, vy, vz) =>
+        jsFallback.computeSpringForce(mx, my, mz, ax, ay, az, restLength, stiffness, damping, vx, vy, vz),
+    closestPointOnSegment: (p0x, p0y, p0z, p1x, p1y, p1z, qx, qy, qz) =>
+        jsFallback.closestPointOnSegment(p0x, p0y, p0z, p1x, p1y, p1z, qx, qy, qz),
+});
+
+/**
+ * Sim kernels over a loaded MarblePhysics WASM instance (Embind `*Out` entry
+ * points into a private scratch slot). The verifier calls this under Node.
+ * @param {MarblePhysicsWasmModule} instance
+ * @returns {SimKernels}
+ */
+export function createWasmSimKernels(instance) {
+    const runner = new WasmBatchRunner(instance);
+    const ptr = runner._scalarOutPtr;
+    const view = runner._scalarOutView;
+    return {
+        backend: 'wasm',
+        computeForceField: (fx, fy, fz, mx, my, mz, strength, falloffExp, minDist, maxDist, softening = 0) => {
+            instance.computeForceFieldOut(ptr, fx, fy, fz, mx, my, mz, strength, falloffExp, minDist, maxDist, softening);
+            return vec3FromView(view);
+        },
+        computeSpringForce: (mx, my, mz, ax, ay, az, restLength, stiffness, damping, vx, vy, vz) => {
+            instance.computeSpringForceOut(ptr, mx, my, mz, ax, ay, az, restLength, stiffness, damping, vx, vy, vz);
+            return vec3FromView(view);
+        },
+        closestPointOnSegment: (p0x, p0y, p0z, p1x, p1y, p1z, qx, qy, qz) => {
+            instance.closestPointOnSegmentOut(ptr, p0x, p0y, p0z, p1x, p1y, p1z, qx, qy, qz);
+            return vec3FromView(view);
+        },
+    };
+}
+
+/** @type {SimKernels | null} */
+let _wasmSimKernels = null;
+
+/**
+ * The sim kernels for the active backend: WASM once it has loaded, the JS
+ * reference otherwise (including while it is still loading). A ranked run
+ * captures this once, after `initMarblePhysicsWasm()` settles.
+ * @returns {SimKernels}
+ */
+export function getSimKernels() {
+    if (_usingWasm && _wasmApi) {
+        _wasmSimKernels ??= createWasmSimKernels(_wasmApi);
+        return _wasmSimKernels;
+    }
+    return JS_SIM_KERNELS;
+}
+
 /** @internal Exported for unit tests and benchmarks. */
 export const _testExports = {
     jsFallback,

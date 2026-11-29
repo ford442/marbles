@@ -55,6 +55,9 @@ export class GameLoopLogic {
 
         this.game.touchControls?.tick()
 
+        // Ranked runs race leaderboard ghosts on the run's own clock.
+        this.game.rankedRun?.tickGhosts()
+
         // Record / playback ghost replay (30 Hz, visual-only)
         if (this.game.ghostReplay) {
             this.game.ghostReplay.tickRecord(this.game)

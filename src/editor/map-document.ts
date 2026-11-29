@@ -10,6 +10,7 @@ import type {
     RuntimeLevel,
 } from '../types/map.ts';
 import type { MapCommand } from './map-commands.ts';
+import { canonicalJson } from '../game/ranked/map-hash.ts';
 
 /**
  * The editor's working map: an authored map with object-form spawn / stamp
@@ -326,4 +327,14 @@ export class MapDocument {
         syncCheckpointsFromZones(this._map);
         recountCollectiblesTotal(this._map);
     }
+}
+
+/**
+ * The parts of a map a recorded solution depends on (everything the run world
+ * is built from; not its name, medals or description). A publish solution
+ * recorded for one key is stale for any other.
+ */
+export function solutionKey(map: EditorMap): string {
+    const { zones, spawn, goal, goals, checkpoints, movementModel, schemaVersion } = map;
+    return canonicalJson({ zones, spawn, goal, goals, checkpoints, movementModel, schemaVersion });
 }

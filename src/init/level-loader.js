@@ -6,6 +6,7 @@ import { audio } from '../audio.js';
 import { loadLevelBehaviors } from '../game/level-behaviors/index.js';
 import { activatePhysicsBackendForLevel } from '../game/systems/physics-backend.ts';
 import { requireElement } from '../ui/dom.ts';
+import { isRankedRequested, raceGhostCount } from '../game/ranked/ranked-mode.ts';
 
 /** @typedef {import('../types/engine-context.ts').EngineContext} EngineContext */
 /** @typedef {import('../types/frame-host.ts').FrameState} FrameState */
@@ -35,9 +36,10 @@ import { requireElement } from '../ui/dom.ts';
  *         | 'levelComplete' | 'levelStartTime' | 'cameraMode' | 'camAngle' | 'camHeight' | 'camRadius'
  *         | 'staticEntities' | 'marbles' | 'ghostEntity' | 'ghostMaterialInstance' | 'ghostLightEntity'
  *         | 'levelNameEl' | 'scoreEl' | 'comboEl' | 'combobarContainerEl' | 'combobarEl' | 'timerEl'>
- *     & Pick<FrameExtras, 'abilitySystem' | 'ghostReplay' | 'collectiblesCollected'>
+ *     & Pick<FrameExtras, 'abilitySystem' | 'ghostReplay' | 'collectiblesCollected' | 'rankedRun'>
  *     & Pick<InputSystemHost, 'isPaused'>
  *     & { levelLoader: Pick<LevelLoader, 'getLevel' | 'physicsWorld' | 'marbleRegistry'> }
+ *     & { showTrickMessage?(text: string, color: string): void }
  *     & Pick<LevelLoader, 'clearLevel'>
  *     & Pick<ZoneSetupCore, 'createZone'>
  *     & Pick<ZoneSetupEnvironment, 'applyColorGradingForEnvironment'>
@@ -78,7 +80,10 @@ export class InitLevelLoader {
 
         this.game.clearLevel()
         console.log('[LEVEL] Cleared previous level')
-        const rapierMode = await activatePhysicsBackendForLevel(this.game, levelId)
+        // Ranked runs (src/game/ranked/): single-player, main-thread, no rivals,
+        // abilities off — only what the server can replay from the input track.
+        const ranked = (options.ranked ?? isRankedRequested()) && !this.game.multiplayerMode && !this.game.network?.room
+        const rapierMode = await activatePhysicsBackendForLevel(this.game, levelId, { rankedMode: ranked })
         console.log(`[LEVEL] Physics backend: ${rapierMode}`)
         this.game.perfMonitor?.resetLevel(levelId)
         this.game.cullingManager?.reset()
@@ -96,7 +101,7 @@ export class InitLevelLoader {
         if (this.game.levelNameEl) this.game.levelNameEl.textContent = level.name
         this.game.goalDefinitions = level.goals
         this.game.checkpointDefinitions = level.checkpoints || []
-        this.game.abilitySystem?.applyLevelMask(level.abilities)
+        this.game.abilitySystem?.applyLevelMask(ranked ? { enabled: [] } : level.abilities)
         this.game.score = 0
         if (this.game.scoreEl) this.game.scoreEl.textContent = 'Score: 0'
         this.game.combo = 1
@@ -150,9 +155,25 @@ export class InitLevelLoader {
         console.log(`[LEVEL] Created ${this.game.staticEntities.length} static entities`)
 
         console.log(`[LEVEL] Spawning marbles at ${JSON.stringify(level.spawn)}...`)
-        this.game.levelLoader.marbleRegistry.createMarbles(level.spawn)
+        this.game.levelLoader.marbleRegistry.createMarbles(level.spawn, ranked ? { rivals: [] } : {})
         if (this.game.physicsBackend?.isWorkerMode?.()) {
             await this.game.physicsBackend.commitWorldBuild()
+        }
+        if (ranked) {
+            const { startRankedRun } = await import('../game/ranked/ranked-run.ts')
+            this.game.rankedRun = await startRankedRun(
+                // Boundary: the game is the ranked run's host (RankedGameHost); it re-binds the level objects.
+                /** @type {import('../game/ranked/ranked-run.ts').RankedGameHost} */ (/** @type {unknown} */ (this.game)),
+                level,
+                levelId,
+                {
+                    marbleId: this.game.levelLoader.marbleRegistry.getSelectedMarbleId(),
+                    ghosts: options.rankedSubmit === false ? 0 : raceGhostCount(),
+                    submit: options.rankedSubmit !== false,
+                },
+            )
+            // A level that can't be ranked plays normally, with its own abilities.
+            if (!this.game.rankedRun) this.game.abilitySystem?.applyLevelMask(level.abilities)
         }
         this.game.effectPool?.recordLevelBaseline()
         console.log(`[LEVEL] Created ${this.game.marbles.length} marbles`)
@@ -229,6 +250,7 @@ export class InitLevelLoader {
             }
 
             this.game.levelStartTime = startAtMs;
+            this.game.rankedRun?.arm();
             this.game.isPaused = false;
         } else {
             const numbers = ['3', '2', '1'];
@@ -243,6 +265,7 @@ export class InitLevelLoader {
             countdownDisplay.className = 'countdown-go';
             countdownDisplay.textContent = 'GO!';
             this.game.levelStartTime = Date.now();
+            this.game.rankedRun?.arm();
             this.game.isPaused = false;
         }
 

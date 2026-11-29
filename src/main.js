@@ -161,6 +161,10 @@ window.game = game;
     await game.init();
     window.gameReady = true;
     applyLaunchShortcut(game);
+    // `?map=<levelId>` / `?map=workshop:<id>` (lazy: most launches have no link).
+    if (new URLSearchParams(window.location.search).has('map')) {
+        await (await import('./levels/launch-link.ts')).applyLaunchLink(game);
+    }
 })().catch(err => {
     console.error('[FATAL] Game initialization failed:', err)
     const loading = document.getElementById('loading')

@@ -168,6 +168,38 @@ export const EDITOR_PRIMITIVE_STAMPS: EditorStamp[] = [
         defaults: {},
         primitive: (p) => ({ type: 'trigger', pos: at(p, 0, 1), size: [4, 2, 4], do: { boost: [0, 12, 4] }, color: [1.0, 0.9, 0.1] }),
     },
+    {
+        id: 'prim_boost_pad',
+        label: 'Boost Pad',
+        type: 'boost_pad',
+        icon: '»',
+        defaults: {},
+        primitive: (p) => ({ type: 'boost_pad', pos: at(p), strength: 12 }),
+    },
+    {
+        id: 'prim_teleporter',
+        label: 'Teleporter',
+        type: 'teleporter',
+        icon: '⊚',
+        defaults: {},
+        primitive: (p) => ({ type: 'teleporter', pos: at(p, 0, 1), exit: at(p, 0, 1, 12) }),
+    },
+    {
+        id: 'prim_magnet',
+        label: 'Magnet',
+        type: 'magnet',
+        icon: '⊕',
+        defaults: {},
+        primitive: (p) => ({ type: 'magnet', pos: at(p, 0, 1), strength: 20, radius: 8 }),
+    },
+    {
+        id: 'prim_rail',
+        label: 'Grind Rail',
+        type: 'rail',
+        icon: '═',
+        defaults: {},
+        primitive: (p) => ({ type: 'rail', path: [at(p, 0, 1.5), at(p, 0, 1.5, 12)], speed: 8 }),
+    },
 ];
 
 /** Factory zone stamps (procedural geometry; reference by type + pos only). */

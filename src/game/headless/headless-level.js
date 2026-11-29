@@ -184,11 +184,14 @@ export function seededRandom(seed) {
 export async function buildHeadlessLevel(level, { verbose = false, seed = HEADLESS_RANDOM_SEED } = {}) {
     await initHeadlessRapier();
     const game = /** @type {HeadlessLevel} */ (new HeadlessGame());
+    // Load the lazy zone chunks before seeding, so the seeded window holds no
+    // network waits: in a browser (ranked runs build this same world) other
+    // tasks could otherwise draw from the seeded sequence while it is installed.
+    await preloadZoneModules(level.zones || []);
     const restore = verbose ? null : muteConsole();
     const realRandom = Math.random;
     Math.random = seededRandom(seed);
     try {
-        await preloadZoneModules(level.zones || []);
         for (const zone of level.zones || []) {
             await game.createZone(zone);
         }
@@ -259,9 +262,9 @@ export function spawnReferenceMarble(game, pos, marble = REFERENCE_MARBLE) {
 /**
  * Animate legacy kinematic stamps the way game-loop/dynamics-tick.js does,
  * but from simulated time instead of the wall clock.
- * @param {HeadlessLevel} game
+ * @param {Pick<HeadlessLevel, 'simTime' | 'movingPlatforms' | 'rotatingPlatforms'>} game
  */
-function tickLegacyPlatforms(game) {
+export function tickLegacyPlatforms(game) {
     const t = game.simTime;
     for (const p of game.movingPlatforms) {
         let { x, y, z } = p.initialPos;
@@ -279,6 +282,23 @@ function tickLegacyPlatforms(game) {
 }
 
 /**
+ * One fixed step of level simulation: legacy kinematic stamps, then v2
+ * primitives (movers, spinners, triggers, magnets, rails…), then Rapier.
+ * The completability harness, ranked runs (src/game/ranked/) and the server
+ * ghost verifier all advance a level through this one function, so a run
+ * recorded in the browser replays bit for bit on the server.
+ * @param {Pick<HeadlessLevel, 'simTime' | 'movingPlatforms' | 'rotatingPlatforms' | 'world' | 'zoneScope'> & import('../../zone-setup/primitives.ts').ZoneScopeHost} game
+ * @param {number} [dt]
+ */
+export function advanceSimStep(game, dt = DEFAULT_FIXED_STEP) {
+    tickLegacyPlatforms(game);
+    game.zoneScope?.tick(game, dt);
+    game.world.timestep = dt;
+    game.world.step();
+    game.simTime += dt;
+}
+
+/**
  * Advance the level by `steps` fixed steps. `beforeStep(game, i)` can apply
  * input; `afterStep(game, i)` returning `true` stops early.
  * @param {HeadlessLevel} game
@@ -290,11 +310,7 @@ export function stepHeadless(game, steps, { beforeStep, afterStep } = {}) {
     const dt = DEFAULT_FIXED_STEP;
     for (let i = 0; i < steps; i++) {
         beforeStep?.(game, i);
-        tickLegacyPlatforms(game);
-        game.zoneScope?.tick(game, dt);
-        game.world.timestep = dt;
-        game.world.step();
-        game.simTime += dt;
+        advanceSimStep(game, dt);
         if (afterStep?.(game, i)) return i + 1;
     }
     return steps;

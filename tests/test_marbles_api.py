@@ -8,13 +8,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from storage.models_marbles import CampaignSavePayload
+from storage.models_marbles import CampaignSavePayload, MapHeader
 from storage.services.marbles import (
     REPLAY_MAGIC,
     REPLAY_PREFIX,
     REPLAY_VERSION,
+    clean_display_name,
+    clean_text,
     merge_campaign_save,
     merge_level_progress,
+    parse_replay_header,
+    validate_input_track,
     validate_replay_blob,
     validate_workshop_map_json,
 )
@@ -84,6 +88,53 @@ class TestReplayValidation(unittest.TestCase):
         with self.assertRaises(HTTPException) as ctx:
             validate_replay_blob(blob, "tutorial")
         self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_header_level_for_workshop_ids(self):
+        level_id = "workshop:11111111-2222-4333-8444-555555555555"
+        self.assertEqual(parse_replay_header(_minimal_replay_blob(level_id)), level_id)
+
+    def test_size_cap_is_overridable_for_server_ghosts(self):
+        blob = _minimal_replay_blob("tutorial")
+        with self.assertRaises(HTTPException) as ctx:
+            parse_replay_header(blob, max_bytes=8)
+        self.assertEqual(ctx.exception.status_code, 413)
+
+
+class TestInputTrackValidation(unittest.TestCase):
+    def test_accepts_m3i1_base64(self):
+        validate_input_track("m3i1:" + base64.b64encode(b"\x01\x02\x03").decode("ascii"))
+
+    def test_rejects_bad_tracks(self):
+        for bad in ("m3g1:AAAA", "m3i1:", "m3i1:***", "AAAA"):
+            with self.assertRaises(HTTPException, msg=bad) as ctx:
+                validate_input_track(bad)
+            self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_rejects_oversized_track(self):
+        with self.assertRaises(HTTPException) as ctx:
+            validate_input_track("m3i1:" + "A" * 70000)
+        self.assertEqual(ctx.exception.status_code, 413)
+
+
+class TestTextCleaning(unittest.TestCase):
+    def test_display_name(self):
+        self.assertEqual(clean_display_name("  Ada\u0000 \t Lovelace ", "abcd1234"), "Ada Lovelace")
+        self.assertEqual(clean_display_name("​", "abcd1234"), "Player-ABCD")
+        self.assertEqual(len(clean_display_name("x" * 100, "abcd1234")), 32)
+
+    def test_multiline(self):
+        self.assertEqual(clean_text(" a \n\n b\u0007 ", 50, multiline=True), "a\n\nb")
+
+
+class TestMapHeader(unittest.TestCase):
+    def test_reads_server_fields_and_keeps_the_rest(self):
+        header = MapHeader.model_validate({
+            "id": "m", "name": "M", "schemaVersion": 2, "zones": [], "spawn": [0, 1, 0],
+            "goal": {"pos": [0, 0, 0], "size": [1, 1, 1]}, "camera": {"mode": "orbit"},
+        })
+        self.assertTrue(header.has_finish)
+        self.assertEqual(header.model_dump()["camera"], {"mode": "orbit"})
+        self.assertFalse(MapHeader.model_validate({"id": "s", "name": "S", "zones": [], "spawn": {}, "goalless": True}).has_finish)
 
 
 class TestWorkshopValidation(unittest.TestCase):
