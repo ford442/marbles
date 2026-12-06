@@ -1,0 +1,230 @@
+name: Marbles CI
+
+on:
+  push:
+    branches: [main, debug-ci]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Independent gates keep a failure in one area from hiding failures in another.
+# The WASM and Filament checks verify that committed binaries match their sources.
+jobs:
+  static:
+    name: Static / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Filament runtime and materials
+            script: check:materials
+          - name: Asset validation
+            script: validate:assets
+          - name: Lint
+            script: lint
+          - name: Typecheck
+            script: typecheck
+          - name: Typecheck coverage
+            script: typecheck:coverage
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # matc comes from the Filament release pinned in scripts/filament.json.
+      - name: Cache Filament tools
+        if: matrix.script == 'check:materials'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/filament-tools
+          key: filament-tools-${{ runner.os }}-${{ hashFiles('scripts/filament.json') }}
+
+      - name: Run ${{ matrix.name }}
+        run: npm run ${{ matrix.script }}
+        env:
+          FILAMENT_TOOLS_DIR: ${{ runner.temp }}/filament-tools
+
+  tests:
+    name: Tests / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Physics determinism
+            command: npm run test:determinism
+          - name: Unit tests and level completability
+            command: node scripts/run-unit-tests.mjs
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ${{ matrix.name }}
+        run: ${{ matrix.command }}
+
+  wasm:
+    name: WASM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '3.1.50'
+          no-cache: true
+
+      - name: Build WASM
+        run: npm run build:wasm
+
+      - name: Verify WASM artefacts
+        run: npm run check:wasm
+
+      # The 3.1.50 build is byte-reproducible.
+      - name: Committed WASM matches source
+        run: git diff --exit-code --stat -- public/wasm/
+
+      - name: WASM parity tests
+        run: npm run test:wasm:parity
+
+      # Compile-only smoke of the Debug/ASan target.
+      - name: Build WASM (Debug/ASan smoke)
+        run: npm run build:wasm:debug
+
+  build:
+    name: Build and bundle budget
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Vite app (with bundle stats)
+        run: BUNDLE_STATS=1 npx vite build
+
+      - name: Bundle size budget (main chunk, no zone/dev-level/editor code)
+        run: npm run check:bundle
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: marbles-dist
+          path: |
+            dist/
+            public/wasm/marble_physics.js
+            public/wasm/marble_physics.wasm
+          retention-days: 7
+
+  e2e-smoke:
+    name: E2E / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Smoke
+            script: test:e2e:smoke
+            preview: true
+          - name: Gameplay actions
+            script: test:e2e:actions
+            preview: true
+          - name: Physics determinism
+            script: test:e2e:determinism
+            preview: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Build independently so a budget or unrelated check failure cannot hide E2E.
+      - name: Build Vite app
+        if: matrix.preview
+        run: npx vite build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Start preview server
+        if: matrix.preview
+        run: |
+          npm run preview -- --port 5173 --host 127.0.0.1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:5173/ > /dev/null; then
+              echo "Preview server ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Preview server failed to start"
+          exit 1
+
+      # The determinism test starts its own dev server on a free port.
+      - name: Run ${{ matrix.name }}
+        run: npm run ${{ matrix.script }}
+        env:
+          BASE_URL: http://127.0.0.1:5173/
+
+  # FastAPI backend uses MemoryStorage and a Python fake of the Node verifier.
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: pip install -r backend/requirements.txt pytest httpx
+
+      - name: Backend API tests
+        run: python -m pytest backend/tests tests/test_marbles_api.py -q
