@@ -1,163 +1,163 @@
 {
-  "$comment": "Marbles allowed restitution above 1.0 (energy-gaining bounces). Every other marble must keep physics.restitution <= 1.0; nothing here may exceed 1.5 (src/marbles/catalog-format.js BOUNCY_CAP_HARD_MAX). Add an entry only when bouncing IS the marble's identity, with the reason.",
+  "$comment": "Compatibility exceptions for shipped restitution above 1.0; all other marbles must stay at or below 1.0 and no exception may exceed 1.5. Rebalancing requires a ranked version or epoch.",
   "super_bouncy": {
     "max": 1.5,
-    "reason": "Named for it: the novelty marble whose whole point is gaining height on every bounce."
+    "reason": "Preserve Super Bouncy's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "hyper_bouncing_prism": {
     "max": 1.5,
-    "reason": "Named for it: hyper-bounce prism; capped from the old 2.0 so it can't run away."
+    "reason": "Preserve Hyper-Bouncing Prism's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "astral_jumper": {
     "max": 1.5,
-    "reason": "Low-gravity (0.4) jumper built around big floaty bounces; 1.5 was its original value."
+    "reason": "Preserve Astral Jumper's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "purple_heavy": {
     "max": 1.2,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Purple Heavy's original catalog restitution 1.2 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "volcanic_magma": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Volcanic Magma's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "plasma": {
     "max": 1.1,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Plasma's original catalog restitution 1.1 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "quantum_anomaly": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Quantum Anomaly's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "ethereal_juggernaut": {
     "max": 1.2,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Ethereal Juggernaut's original catalog restitution 1.2 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "alien_tech": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Alien Tech's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "nova": {
     "max": 1.2,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Nova's original catalog restitution 1.2 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "quasar": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Quasar's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "plasma_core": {
     "max": 1.1,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Plasma Core's original catalog restitution 1.1 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "aether": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Aether's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "radiant_spark": {
     "max": 1.3,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Radiant Spark's original catalog restitution 1.3 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "supernova": {
     "max": 1.4,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Supernova's original catalog restitution 1.4 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "galactic_core": {
     "max": 1.2,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Galactic Core's original catalog restitution 1.2 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "pulsar_crystal": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Pulsar Crystal's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "thunderbolt": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Thunderbolt's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "echo_prism": {
     "max": 1.2,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Echo Prism's original catalog restitution 1.2 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "sapphire_bullet": {
     "max": 1.2,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Sapphire Bullet's original catalog restitution 1.2 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "phantom_glass": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Phantom Glass's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "aegis_diamond": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Aegis Diamond's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "omega_titan": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Omega Titan's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "infinity_glass": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Infinity Glass's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "quantum_phoenix": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Quantum Phoenix's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "nebula_smasher": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Nebula Smasher's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "cosmic_prism": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Cosmic Prism's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "chronos_jewel": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Chronos Jewel's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "starlight_ruby": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Starlight Ruby's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "celestial_juggernaut": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Celestial Juggernaut's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "galactic_titan": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Galactic Titan's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "quantum_leviathan": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Quantum Leviathan's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "quantum_obliterator": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Quantum Obliterator's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "celestial_singularity": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Celestial Singularity's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "astral_behemoth": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Astral Behemoth's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "aetherium_catalyst": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Aetherium Catalyst's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "vortex_annihilator": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Vortex Annihilator's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "astro_smasher": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Astro Smasher's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "radiant_nova": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Radiant Nova's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   },
   "nebula_smasher_core": {
     "max": 1.5,
-    "reason": "Legacy hardcoded value ported exactly."
+    "reason": "Preserve Nebula Smasher Core's original catalog restitution 1.5 for ranked replay and leaderboard physics; rebalance requires a ranked version or epoch."
   }
 }

@@ -288,6 +288,11 @@ The bound does not cover inputs within rounding distance of a kernel's cut-off (
 
 ## Bundle: Rapier 0.21 (2026-11-22)
 
+This is the historical compat-package baseline. The browser now uses external
+`@dimforge/rapier3d` WASM: one ~3,082 KB binary shared by the main thread and
+workers, with ~291 KB of glue in each build. Node retains the compat package.
+Current production budgets live in `scripts/bundle-budget.json`.
+
 Rapier's WASM grew from 1.5 MB (0.13.1) to 3.1 MB (0.21.0, which added soft bodies). `@dimforge/rapier3d-compat` inlines it as base64, once in the main bundle and once in the physics-worker bundle.
 
 | Chunk | Rapier 0.13.1 | Rapier 0.21.0 | gzip (0.21.0) |
@@ -297,4 +302,3 @@ Rapier's WASM grew from 1.5 MB (0.13.1) to 3.1 MB (0.21.0, which added soft bodi
 | `physics-worker-*.js` | about 2,100 KB | 4,354 KB | 1,659 KB |
 
 `rapier3d-compat` alone is 2,070 KB / 763 KB gzip at 0.13.1 and 4,340 KB / 1,653 KB gzip at 0.21.0, so a first visit downloads about 0.9 MB more (gzip), and twice that on desktops that start the worker. Rapier is split into its own chunk (`manualChunks` in `vite.config.js`) so returning players keep it cached across game releases. `scripts/bundle-budget.json` budgets the three chunks separately. Rapier 0.19.3, the last release before soft bodies, is 2,239 KB / 834 KB gzip if the size ever has to come back down.
-

@@ -143,7 +143,7 @@ When a JS zone is ported, delete its `src/zones/*.js` file, its `FACTORY_ZONES` 
 
 ## Bundle budget
 
-`BUNDLE_STATS=1 npx vite build && npm run check:bundle` checks the entry chunk against `scripts/bundle-budget.json`. That file sets `mainChunkMaxKB` and lists module patterns forbidden in the main chunk: zone files, `levels.ts`, editor modules other than `mode.js`, and ajv. The baseline was 2806.8 KB before the lazy split and 2660.2 KB after. `BUNDLE_STATS=html` writes a treemap to `dist/bundle-stats.html`.
+`BUNDLE_STATS=1 npx vite build && npm run check:bundle` checks the entry chunk, browser and worker Rapier glue, the shared external WASM asset, and worker entry/simulation chunks against `scripts/bundle-budget.json`. The main chunk forbids zone files, `levels.ts`, editor modules other than `mode.js`, ajv, and Rapier. `BUNDLE_STATS=html` writes a treemap to `dist/bundle-stats.html`.
 
 ## Related docs
 

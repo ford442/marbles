@@ -1,16 +1,42 @@
 {
-  "description": "Size budgets checked by scripts/check-bundle-budget.mjs after BUNDLE_STATS=1 npx vite build. mainChunkMaxKB is the entry (index) chunk: game code only since Rapier moved to its own chunk (2026-11-22, with the Rapier 0.21 upgrade); it was 2700.1 KB with Rapier 0.13.1 inlined and is 633.2 KB without it. chunkBudgetsKB covers the physics engine: Rapier 0.21's WASM is 3.1 MB (1.5 MB in 0.13.1), base64-inlined once in the rapier chunk and once in the physics-worker bundle, so each went from about 2.1 MB to about 4.35 MB. A rule that matches no chunk fails the check.",
-  "mainChunkMaxKB": 645,
+  "description": "Uncompressed production asset budgets in decimal KB. Browser Rapier glue is split into main and worker chunks, with one shared external WASM asset; Node keeps rapier3d-compat. Worker entry points dynamically load their simulations so messages are not lost while WASM initializes. Rules require their expected file counts.",
+  "mainChunkMaxKB": 660,
   "chunkBudgetsKB": [
     {
-      "pattern": "^assets/rapier-[^/]+\\.js$",
-      "maxKB": 4400,
-      "reason": "@dimforge/rapier3d-compat (JS glue + inlined WASM); grows only when the dependency is upgraded"
+      "pattern": "^assets/rapier-browser-[^/]+\\.js$",
+      "maxKB": 320,
+      "reason": "main-browser Rapier glue and adapter"
+    },
+    {
+      "pattern": "^assets/rapier-worker-[^/]+\\.js$",
+      "maxKB": 305,
+      "reason": "Rapier glue shared by both worker builds"
+    },
+    {
+      "pattern": "^assets/rapier_wasm3d_bg-[^/]+\\.wasm$",
+      "maxKB": 3120,
+      "reason": "single externally cached Rapier WASM binary"
     },
     {
       "pattern": "^assets/physics-worker-[^/]+\\.js$",
-      "maxKB": 4420,
-      "reason": "the worker bundles its own copy of Rapier plus the worker sim"
+      "maxKB": 13,
+      "reason": "physics worker entry and message protocol"
+    },
+    {
+      "pattern": "^assets/worker-sim-[^/]+\\.js$",
+      "maxKB": 11,
+      "reason": "physics worker simulation"
+    },
+    {
+      "pattern": "^assets/autopilot-worker-[^/]+\\.js$",
+      "maxKB": 1,
+      "reason": "editor autopilot worker entry"
+    },
+    {
+      "pattern": "^assets/autopilot-check-[^/]+\\.js$",
+      "maxKB": 165,
+      "expectedMatches": 2,
+      "reason": "autopilot simulator in the editor worker and main-thread fallback"
     }
   ],
   "forbiddenInMainChunk": [
@@ -31,8 +57,12 @@
       "reason": "full schema validation runs in CI and the editor only"
     },
     {
-      "pattern": "/node_modules/@dimforge/rapier3d-compat/",
-      "reason": "Rapier ships in its own long-cached chunk (manualChunks in vite.config.js)"
+      "pattern": "/node_modules/@dimforge/rapier3d(?:-compat)?/",
+      "reason": "browser Rapier ships in separate cached glue and WASM assets"
+    },
+    {
+      "pattern": "/src/game/rapier-browser\\.js$",
+      "reason": "the browser Rapier adapter must stay out of the entry chunk"
     }
   ]
 }
