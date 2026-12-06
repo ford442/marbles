@@ -2,6 +2,7 @@
 import { AutoQualityGovernor } from './auto-quality-governor.js'
 import { getPhysicsBackend } from './wasm-bridge.js'
 import { getRapierBackendMode } from './game/systems/physics-backend.ts'
+import { getChoresStats } from './gpu-chores/index.js'
 
 /** @typedef {import('./types/engine-context.ts').EngineContext} EngineContext */
 /** @typedef {import('./types/frame-host.ts').FrameState} FrameState */
@@ -44,7 +45,11 @@ import { getRapierBackendMode } from './game/systems/physics-backend.ts'
  *         | 'lightingBudget' | 'sunLight' | 'fillLight' | 'backLight' | 'marbleLodManager' | 'autoQualityGovernor'>
  *     & Pick<import('./game/systems/physics-backend.ts').PhysicsBackendHost, 'physicsBackend'>
  *     & Pick<import('./game/systems/physics-world.ts').PhysicsWorldHost, 'rendererType' | 'staticBatchStats'>
- *     & Pick<import('./marble-material-tier.ts').MaterialTierHost, '_fancyPresetCount'>} PerfMonitorHost
+ *     & Pick<import('./marble-material-tier.ts').MaterialTierHost, '_fancyPresetCount'>
+ *     & {
+ *         renderBackendInfo?: import('./game/systems/render-pipeline.ts').RenderBackendInfo,
+ *         gpuMarbleCuller?: Pick<import('./rendering/gpu-marble-culler.js').GpuMarbleCuller, 'stats'> | null,
+ *     }} PerfMonitorHost
  */
 
 /** Anything with a `length` (arrays) or `size` (Set / Map). */
@@ -359,8 +364,23 @@ export class PerfMonitor {
             safeCount(game.visualParticles) +
             safeCount(game.goalEffects)
 
+        const backendInfo = game.renderBackendInfo ?? window.renderBackendInfo ?? null
+        const adapter = backendInfo?.adapter
+        const chores = getChoresStats()
+        const gpuCull = game.gpuMarbleCuller?.stats
+
         return {
             rendererType: window.rendererType || game.rendererType || 'unknown',
+            renderBackend: backendInfo?.active ?? 'unknown',
+            renderBackendRequested: backendInfo?.requested ?? 'unknown',
+            renderApi: backendInfo?.api ?? 'unknown',
+            renderDeviceClass: backendInfo?.deviceClass ?? 'unknown',
+            gpuAdapter: adapter ? [adapter.vendor, adapter.architecture, adapter.device].filter(Boolean).join(' ') || adapter.description || 'unknown' : 'none',
+            rendererFallbackReason: window.rendererFallbackReason || backendInfo?.fallbackReason || '',
+            choresBackend: chores.backend,
+            gpuCullBackend: gpuCull?.backend ?? 'off',
+            gpuCullCandidates: gpuCull?.candidates ?? 0,
+            gpuCullHidden: gpuCull?.hidden ?? 0,
             levelId: game.currentLevel,
             staticEntities: safeCount(game.staticEntities),
             marbles: safeCount(game.marbles),
@@ -466,6 +486,9 @@ export class PerfMonitor {
         this.textEl.textContent = [
             `${summary.avgFps.toFixed(1)} fps  ${summary.p95FrameMs.toFixed(1)}ms p95`,
             `level: ${metrics.levelId || '-'}`,
+            `render: ${metrics.renderApi} (${metrics.renderBackend})  gpu: ${metrics.gpuAdapter}`,
+            `chores: ${metrics.choresBackend}  gpu cull: ${metrics.gpuCullBackend} ${metrics.gpuCullHidden}/${metrics.gpuCullCandidates} hidden`,
+            ...(metrics.rendererFallbackReason ? [`fallback: ${metrics.rendererFallbackReason}`] : []),
             `rapier: ${metrics.rapierBackend || 'main'}  kernels: ${metrics.physicsBackend || 'js-fallback'}`,
             `phys: ${fixed2(summary.latestSyncWork?.physicsStepMs) ?? '-'}ms step  wait: ${fixed2(summary.latestSyncWork?.mainThreadPhysicsWaitMs) ?? '-'}ms`,
             gov?.enabled ? `autoQuality: step ${gov.autoQualityStep}${gov.lastStepLabel ? ` — ${gov.lastStepLabel}` : ''} (${gov.state})` : `perf mode: ${gov?.performanceMode || 'locked'}`,

@@ -18,6 +18,7 @@ import {
     syncGoalsFromZones,
     syncCheckpointsFromZones,
     parseMapJson,
+    solutionKey,
 } from './map-document.ts';
 import {
     cmdDeleteZones,
@@ -51,7 +52,14 @@ import {
     snapScalar,
     isSnapRotationDeg,
 } from './snap.ts';
-import { downloadWorkshopZip, importWorkshopPackage, publishWorkshopLevel } from './workshop-export.ts';
+import { downloadWorkshopZip, importWorkshopPackage, publishWorkshopLevel, type PublishSolution } from './workshop-export.ts';
+import { GIZMO_ARM, GIZMO_LIFT, gizmoDelta, gizmoScale, isZeroDelta, pickGizmoHandle, type GizmoHandle } from './gizmo.ts';
+import { runAutopilotCheck } from './autopilot-client.ts';
+import type { AutopilotReport } from './autopilot-check.ts';
+import { scaledTransform } from '../game-loop/helpers.ts';
+import type { Vec3Delta } from './map-commands.ts';
+import type { RankedResultDetail } from '../game/ranked/ranked-run.ts';
+import type { EngineContext } from '../types/engine-context.ts';
 import { createImportedGlbStamp } from './glb-import.ts';
 import { registerCustomLevel } from '../levels/catalog.js';
 import { saveWorkshopLevel } from '../levels/workshop-store.js';
@@ -81,6 +89,7 @@ export type MapEditorHost =
     & Pick<LevelRuntime, 'loadLevel'>
     & Pick<LevelCleanupRuntime, 'clearLevel'>
     & Pick<ZoneSetupCore, 'createZone'>
+    & Pick<EngineContext, 'vb' | 'ib'>
     & Partial<Pick<RenderPipeline, 'flushStaticBatches'>>
     & {
         rendererType?: string;
@@ -154,6 +163,20 @@ function errorMessage(err: unknown): string {
     return (err as Error).message;
 }
 
+/** A verified way to finish the current map, ready to publish. */
+interface RecordedSolution extends PublishSolution {
+    key: string;
+    timeSec: number;
+    source: 'playtest' | 'autopilot';
+}
+
+interface GizmoDrag {
+    handle: GizmoHandle;
+    start: { x: number; z: number; screenY: number };
+    anchor: MapVec3;
+    delta: Vec3Delta;
+}
+
 export class MapEditor {
     declare game: MapEditorHost;
     declare isActive: boolean;
@@ -176,6 +199,16 @@ export class MapEditor {
     declare _customStampCounter: number;
     /** Empty until `_bindUi` finds the panel. */
     declare ui: Partial<EditorUi>;
+    /** The publish solution (a ranked input track) and the map version it proves. */
+    declare solution: RecordedSolution | null;
+    /** Set while a "Record solution" playtest runs: the map key it records for. */
+    declare _recordingKey: string | null;
+    /** Translate gizmo handles: X arm, Z arm, centre. */
+    declare _gizmo: { entities: FilamentHandle[]; materials: FilamentHandle[]; visible: boolean } | null;
+    declare _drag: GizmoDrag | null;
+    declare _suppressClick: boolean;
+    /** Last point clicked on the ground plane (fallback start for "from here"). */
+    declare _lastPointer: MapVec3 | null;
 
     constructor(game: MapEditorHost) {
         this.game = game;
@@ -196,6 +229,17 @@ export class MapEditor {
         this.customStamps = {};
         this._customStampCounter = 0;
         this.ui = {};
+        this.solution = null;
+        this._recordingKey = null;
+        this._gizmo = null;
+        this._drag = null;
+        this._suppressClick = false;
+        this._lastPointer = null;
+        if (typeof window !== 'undefined') {
+            window.addEventListener('marbles:ranked-result', (e) => {
+                this._onRankedResult((e as CustomEvent<RankedResultDetail>).detail);
+            });
+        }
     }
 
     get map(): EditorMap {
@@ -276,7 +320,13 @@ export class MapEditor {
         this.camera.apply();
     }
 
-    async playtest(): Promise<void> {
+    /**
+     * Play the map in the real game loop. `from` starts the marble there
+     * instead of at the spawn ("playtest from here"); `record` plays it as a
+     * ranked run (abilities off) whose input track becomes the publish
+     * solution when it reaches the goal.
+     */
+    async playtest(options: { from?: MapVec3 | null; record?: boolean } = {}): Promise<void> {
         this.physicsPreview.remove();
         syncGoalsFromZones(this.map);
         const payload = serializeMap(this.map);
@@ -285,17 +335,119 @@ export class MapEditor {
             this._setStatus(`Cannot playtest: ${result.errors[0]}`, true);
             return;
         }
+        const record = Boolean(options.record) && !options.from;
 
         savePlaytestSession(this);
 
-        registerCustomLevel({ ...payload, id: PLAYTEST_LEVEL_ID, name: `${this.map.name} (Playtest)` });
+        registerCustomLevel({
+            ...payload,
+            id: PLAYTEST_LEVEL_ID,
+            name: `${this.map.name} (Playtest)`,
+            ...(options.from ? { spawn: { ...options.from } } : {}),
+        });
+        this._recordingKey = record ? solutionKey(payload) : null;
 
         this.isPlaytesting = true;
         this._hidePanel();
         gameUi().style.display = 'block';
 
-        await this.game.loadLevel(PLAYTEST_LEVEL_ID);
-        this._setStatus('Playtest running — press M to return to editor');
+        await this.game.loadLevel(PLAYTEST_LEVEL_ID, record ? { ranked: true, rankedSubmit: false } : { ranked: false });
+        this._setStatus(record
+            ? 'Recording a solution — reach the goal, then press M'
+            : 'Playtest running — press M to return to editor');
+    }
+
+    /** "Playtest from here": the selected zone (or the last clicked point), 2 m up. */
+    playtestFromHere(): Promise<void> {
+        const from = this._hereAnchor();
+        if (!from) {
+            this._setStatus('Select a zone (or click a point) to playtest from', true);
+            return Promise.resolve();
+        }
+        return this.playtest({ from });
+    }
+
+    _hereAnchor(): MapVec3 | null {
+        const idx = this.selectedIndices[0];
+        const zone = idx === undefined ? undefined : this.map.zones[idx];
+        const p = zone ? zoneAnchor(zone) : this._lastPointer;
+        return p ? { x: p.x, y: p.y + 2, z: p.z } : null;
+    }
+
+    _onRankedResult(detail: RankedResultDetail): void {
+        if (!this._recordingKey || detail.levelId !== PLAYTEST_LEVEL_ID) return;
+        this.solution = {
+            key: this._recordingKey,
+            marbleId: detail.marbleId,
+            inputs: detail.inputs,
+            claimedSteps: detail.steps,
+            timeSec: detail.timeSec,
+            source: 'playtest',
+        };
+        this._recordingKey = null;
+        this._setStatus(`Solution recorded (${detail.timeSec.toFixed(2)} s) — ready to publish`);
+    }
+
+    /** The recorded solution, if it still matches the map as it is now. */
+    currentSolution(): RecordedSolution | null {
+        const s = this.solution;
+        if (!s) return null;
+        return s.key === solutionKey(serializeMap(this.map)) ? s : null;
+    }
+
+    /**
+     * Run the headless autopilot (level-lab) in a worker: static checks, the
+     * no-input smoke and a greedy run to the goal — from the selection when
+     * the Select tool has one, else from the spawn. From the spawn, a finished route
+     * becomes the publish solution.
+     */
+    async checkWinnable(): Promise<AutopilotReport | null> {
+        syncGoalsFromZones(this.map);
+        const payload = serializeMap(this.map);
+        const valid = validateMap(payload);
+        if (!valid.valid) {
+            this._setStatus(`Cannot check: ${valid.errors[0]}`, true);
+            return null;
+        }
+        // From the selection only when the player picked one with the Select
+        // tool (placing a zone also selects it).
+        const from = this.tool === 'select' && this.selectedIndices.length ? this._hereAnchor() : null;
+        const where = from ? `from (${from.x}, ${from.y}, ${from.z})` : 'from the spawn';
+        this._setStatus(`Checking ${where} with the autopilot…`);
+        let report: AutopilotReport;
+        try {
+            report = await runAutopilotCheck(payload, from);
+        } catch (err) {
+            this._setStatus(`Check failed: ${errorMessage(err)}`, true);
+            return null;
+        }
+        this._renderAutopilotReport(report, where);
+        if (report.track && !from) {
+            this.solution = {
+                key: solutionKey(payload), marbleId: report.marbleId, inputs: report.track,
+                claimedSteps: report.steps, timeSec: report.timeSec, source: 'autopilot',
+            };
+        }
+        return report;
+    }
+
+    _renderAutopilotReport(report: AutopilotReport, where: string): void {
+        const list = this.ui.validationList;
+        if (list) {
+            const add = (text: string, className: string) => {
+                const item = document.createElement('div');
+                item.className = `editor-validation-item ${className}`;
+                item.textContent = text;
+                list.appendChild(item);
+            };
+            for (const p of report.staticProblems) add(`⛔ ${p}`, 'editor-validation-error');
+            for (const p of report.smokeProblems) add(`⚠ ${p}`, 'editor-validation-warning');
+            if (report.solved) add(`✓ Autopilot reached the goal ${where} in ${report.timeSec.toFixed(2)} s`, 'editor-validation-ok');
+            else add(`⚠ Autopilot ${where}: ${report.reason ?? 'did not finish'}`, 'editor-validation-warning');
+        }
+        this._setStatus(report.solved
+            ? `Winnable ${where}: autopilot finished in ${report.timeSec.toFixed(2)} s${report.track ? ' (solution ready to publish)' : ''}`
+            : `Autopilot couldn't finish ${where} — record a solution by playtesting`, !report.solved);
     }
 
     async exitPlaytest(): Promise<void> {
@@ -363,6 +515,11 @@ export class MapEditor {
         this._setStatus(`Saved "${this.map.name}" to Community Levels`);
     }
 
+    /**
+     * Publish to the workshop. A map is only published with a solution — a
+     * recorded playtest or the autopilot's route — which the server replays
+     * before accepting it, so every published map is known to be winnable.
+     */
     async publishToCloud(): Promise<void> {
         syncGoalsFromZones(this.map);
         const payload = serializeMap(this.map);
@@ -371,10 +528,28 @@ export class MapEditor {
             this._setStatus(`Cannot publish: ${result.errors[0]}`, true);
             return;
         }
+        let solution = this.currentSolution();
+        if (!solution) {
+            this.selectedIndices = [];
+            this._syncUi();
+            await this.checkWinnable();
+            solution = this.currentSolution();
+        }
+        if (!solution) {
+            this._setStatus('Cannot publish without a solution: use "Record solution" and reach the goal.', true);
+            return;
+        }
         try {
-            this._setStatus('Publishing…');
-            const { shareUrl } = await publishWorkshopLevel(payload);
-            this._setStatus(`Published! Share URL: ${shareUrl}`);
+            this._setStatus(`Publishing with a ${solution.source} solution (${solution.timeSec.toFixed(2)} s)…`);
+            const { id, status } = await publishWorkshopLevel(
+                payload,
+                { marbleId: solution.marbleId, inputs: solution.inputs, claimedSteps: solution.claimedSteps },
+                { title: this.map.name, ...(this.map.description ? { description: this.map.description } : {}) },
+            );
+            const { workshopPlayUrl } = await import('../game/network/ranked-api.ts');
+            const playUrl = workshopPlayUrl(id);
+            void navigator.clipboard?.writeText(playUrl).catch(() => {});
+            this._setStatus(`Published (${status}${status === 'pending' ? ' moderation' : ''})! Link copied: ${playUrl}`);
         } catch (err) {
             this._setStatus(`Publish failed: ${errorMessage(err)}`, true);
         }
@@ -675,18 +850,22 @@ export class MapEditor {
 
         document.getElementById('editor-tool-place')?.addEventListener('click', () => {
             this.tool = 'place';
+            this._updateGizmo();
             this._setStatus('Click canvas to place stamp');
         });
         document.getElementById('editor-tool-select')?.addEventListener('click', () => {
             this.tool = 'select';
-            this._setStatus('Select a zone from the list');
+            this._updateGizmo();
+            this._setStatus('Select a zone; drag the gizmo arms to move it (Alt+drag the centre for height)');
         });
         document.getElementById('editor-tool-spawn')?.addEventListener('click', () => {
             this.tool = 'spawn';
+            this._updateGizmo();
             this._setStatus('Click canvas to set spawn');
         });
         document.getElementById('editor-tool-goal')?.addEventListener('click', () => {
             this.tool = 'goal';
+            this._updateGizmo();
             this._setStatus('Click canvas to place goal');
         });
         ui.undoBtn?.addEventListener('click', () => this.undo());
@@ -698,6 +877,9 @@ export class MapEditor {
         document.getElementById('editor-save-draft')?.addEventListener('click', () => this.saveDraftToStorage());
         document.getElementById('editor-load-draft')?.addEventListener('click', () => this.loadDraftFromStorage());
         document.getElementById('editor-playtest')?.addEventListener('click', () => this.playtest());
+        document.getElementById('editor-playtest-here')?.addEventListener('click', () => this.playtestFromHere());
+        document.getElementById('editor-record-solution')?.addEventListener('click', () => this.playtest({ record: true }));
+        document.getElementById('editor-check-winnable')?.addEventListener('click', () => void this.checkWinnable());
         document.getElementById('editor-exit')?.addEventListener('click', () => {
             window.location.search = '';
         });
@@ -872,7 +1054,13 @@ export class MapEditor {
         const onClick = async (e: MouseEvent) => {
             if (!this.isActive || this.isPlaytesting) return;
             if (e.target !== canvas) return;
+            if (this._suppressClick) {
+                // The click that ends a gizmo drag is not a selection click.
+                this._suppressClick = false;
+                return;
+            }
             const pos = this.camera.screenToWorld(e.clientX, e.clientY, canvas, 0);
+            this._lastPointer = pos;
             if (this.tool === 'select') {
                 const hit = this._pickZoneIndex(pos);
                 this.selectZone(hit, e);
@@ -881,9 +1069,29 @@ export class MapEditor {
             await this.placeAt(pos);
         };
 
-        const onMouseDown = (e: MouseEvent) => this.camera.onMouseDown(e, canvas);
-        const onMouseMove = (e: MouseEvent) => this.camera.onMouseMove(e);
-        const onMouseUp = () => this.camera.onMouseUp();
+        // Left-drag on a gizmo handle moves the selection (one undo step per
+        // drag); everything else is camera navigation.
+        const onMouseDown = (e: MouseEvent) => {
+            if (this.isActive && !this.isPlaytesting && e.button === 0 && !e.shiftKey && this._beginGizmoDrag(e, canvas)) {
+                e.preventDefault();
+                return;
+            }
+            this.camera.onMouseDown(e, canvas);
+        };
+        const onMouseMove = (e: MouseEvent) => {
+            if (this._drag) {
+                this._updateGizmoDrag(e, canvas);
+                return;
+            }
+            this.camera.onMouseMove(e);
+        };
+        const onMouseUp = () => {
+            if (this._drag) {
+                void this._endGizmoDrag();
+                return;
+            }
+            this.camera.onMouseUp();
+        };
         const onWheel = (e: WheelEvent) => this.camera.onWheel(e);
         const onKeyDown = (e: KeyboardEvent) => {
             if (!this.isActive || this.isPlaytesting) return;
@@ -919,6 +1127,102 @@ export class MapEditor {
         window.addEventListener('keydown', onKeyDown);
 
         this._boundHandlers = { onClick, onMouseDown, onMouseMove, onMouseUp, onWheel, onKeyDown };
+    }
+
+    // ── Translate gizmo ──────────────────────────────────────────────────────
+
+    _gizmoAnchor(): MapVec3 | null {
+        if (this.tool !== 'select' || this.isPlaytesting) return null;
+        const idx = this.selectedIndices[0];
+        const zone = idx === undefined ? undefined : this.map.zones[idx];
+        return zone ? zoneAnchor(zone) : null;
+    }
+
+    _beginGizmoDrag(e: MouseEvent, canvas: HTMLCanvasElement): boolean {
+        const anchor = this._gizmoAnchor();
+        if (!anchor) return false;
+        const plane = anchor.y + GIZMO_LIFT;
+        const p = this.camera.screenToWorld(e.clientX, e.clientY, canvas, plane);
+        const handle = pickGizmoHandle(anchor, p, gizmoScale(this.camera.zoom), e.altKey);
+        if (!handle) return false;
+        this._drag = { handle, anchor, start: { x: p.x, z: p.z, screenY: e.clientY }, delta: { x: 0, y: 0, z: 0 } };
+        return true;
+    }
+
+    _updateGizmoDrag(e: MouseEvent, canvas: HTMLCanvasElement): void {
+        const drag = this._drag;
+        if (!drag) return;
+        const p = this.camera.screenToWorld(e.clientX, e.clientY, canvas, drag.anchor.y + GIZMO_LIFT);
+        drag.delta = gizmoDelta(drag.handle, drag.start, { x: p.x, z: p.z, screenY: e.clientY }, this.snap);
+        this._updateGizmo(drag.delta);
+        const d = drag.delta;
+        this._setStatus(`Move ${drag.handle.toUpperCase()}: Δ (${d.x ?? 0}, ${d.y ?? 0}, ${d.z ?? 0})`);
+    }
+
+    async _endGizmoDrag(): Promise<void> {
+        const drag = this._drag;
+        this._drag = null;
+        if (!drag) return;
+        this._suppressClick = true;
+        if (isZeroDelta(drag.delta)) {
+            this._updateGizmo();
+            return;
+        }
+        this._execute(cmdMoveZones(this.map, this.selectedIndices, drag.delta));
+        await this.rebuildPreview();
+        this._updateGizmo();
+    }
+
+    /** Draw (or hide) the gizmo at the selection, offset by an in-progress drag. */
+    _updateGizmo(offset: Vec3Delta = {}): void {
+        const game = this.game;
+        if (!game.engine || !game.Filament || !game.vb || game.rendererType === 'simple-webgl') return;
+        const anchor = this._gizmoAnchor();
+        if (!anchor) {
+            if (this._gizmo?.visible) {
+                for (const entity of this._gizmo.entities) game.scene.remove(entity);
+                this._gizmo.visible = false;
+            }
+            return;
+        }
+        if (!this._gizmo) {
+            const colors: Array<[number, number, number]> = [[1, 0.25, 0.25], [0.3, 0.55, 1], [1, 1, 1]];
+            const materials = colors.map((c) => {
+                const mi = game.material.createInstance();
+                mi.setColor3Parameter('baseColor', game.Filament.RgbType.sRGB, c);
+                mi.setFloatParameter('roughness', 0.4);
+                return mi;
+            });
+            const entities = materials.map((mi) => {
+                const entity = game.Filament.EntityManager.get().create();
+                game.Filament.RenderableManager.Builder(1)
+                    .boundingBox({ center: [0, 0, 0], halfExtent: [0.5, 0.5, 0.5] })
+                    .material(0, mi)
+                    .geometry(0, game.Filament.RenderableManager$PrimitiveType.TRIANGLES, game.vb, game.ib)
+                    .castShadows(false)
+                    .receiveShadows(false)
+                    .build(game.engine, entity);
+                return entity;
+            });
+            this._gizmo = { entities, materials, visible: false };
+        }
+        if (!this._gizmo.visible) {
+            for (const entity of this._gizmo.entities) game.scene.addEntity(entity);
+            this._gizmo.visible = true;
+        }
+        const s = gizmoScale(this.camera.zoom);
+        const arm = GIZMO_ARM * s;
+        const o = { x: anchor.x + (offset.x ?? 0), y: anchor.y + GIZMO_LIFT + (offset.y ?? 0), z: anchor.z + (offset.z ?? 0) };
+        const ident = { x: 0, y: 0, z: 0, w: 1 };
+        const tcm = game.engine.getTransformManager();
+        const place = (entity: FilamentHandle, pos: MapVec3, size: MapVec3) => {
+            tcm.setTransform(tcm.getInstance(entity), scaledTransform(pos, ident, size));
+        };
+        const [xArm, zArm, centre] = this._gizmo.entities;
+        const t = 0.16 * s;
+        place(xArm, { x: o.x + arm / 2, y: o.y, z: o.z }, { x: arm, y: t, z: t });
+        place(zArm, { x: o.x, y: o.y, z: o.z + arm / 2 }, { x: t, y: t, z: arm });
+        place(centre, o, { x: 0.6 * s, y: 0.6 * s, z: 0.6 * s });
     }
 
     _pickZoneIndex(pos: { x: number; z: number }): number {
@@ -1041,6 +1345,7 @@ export class MapEditor {
             });
         }
         this._highlightStampButtons();
+        this._updateGizmo();
     }
 
     _appendStampButton(stamp: Pick<EditorStamp, 'id' | 'label' | 'icon'>, groupLabel: string): void {

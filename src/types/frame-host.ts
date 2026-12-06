@@ -3,6 +3,7 @@ import type { AbilitySystem } from '../game/systems/ability-system.ts';
 import type { GhostReplay } from '../game/systems/ghost-replay.ts';
 import type { HudController } from '../game/systems/hud-controller.ts';
 import type { PhysicsBatchBuffers } from '../wasm-bridge.js';
+import type { RankedRunHandle } from '../game/ranked/ranked-mode.ts';
 import type { ZoneScope } from '../zone-setup/primitives.ts';
 import type { EngineContext } from './engine-context.ts';
 import type { GameHost } from './game-host.ts';
@@ -47,6 +48,8 @@ export interface FrameExtras {
     cullingManager?: CullingManager | null;
     zoneScope?: ZoneScope | null;
     touchControls?: { tick(): void } | null;
+    /** Active ranked run (src/game/ranked/ranked-run.ts); it owns the player's physics. */
+    rankedRun?: RankedRunHandle | null;
 
     // Frame clock (`GameLoopLoop.loop`).
     frameDt?: number;

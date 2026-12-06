@@ -17,6 +17,7 @@ import { composeSlices, forwardMethods, forwardSliceMethods } from './game/syste
 import { PerfMonitor } from './perf-monitor.js';
 import { CullingManager } from './culling-manager.js';
 import { MarbleLodManager } from './marble-lod.js';
+import { GpuMarbleCuller } from './rendering/gpu-marble-culler.js';
 import { EffectPoolManager } from './effect-pool.ts';
 import { AutoQualityGovernor } from './auto-quality-governor.js';
 import { LevelEffectBudget } from './level-effect-budget.js';
@@ -132,6 +133,7 @@ function buildGame(host) {
     host.cullingManager = new CullingManager(host);
     host.trackLodManager = new TrackLodManager(host);
     host.marbleLodManager = new MarbleLodManager(host);
+    host.gpuMarbleCuller = new GpuMarbleCuller(host);
     host.effectPool = new EffectPoolManager(host);
 }
 
@@ -159,6 +161,10 @@ window.game = game;
     await game.init();
     window.gameReady = true;
     applyLaunchShortcut(game);
+    // `?map=<levelId>` / `?map=workshop:<id>` (lazy: most launches have no link).
+    if (new URLSearchParams(window.location.search).has('map')) {
+        await (await import('./levels/launch-link.ts')).applyLaunchLink(game);
+    }
 })().catch(err => {
     console.error('[FATAL] Game initialization failed:', err)
     const loading = document.getElementById('loading')

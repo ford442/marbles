@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-08T02:10:06.272Z",
+  "generated_at": "2026-11-28T22:30:24.991Z",
   "counts": {
     "manifest": 44,
     "dev_levels": 39,
@@ -1284,12 +1284,12 @@
       "on_disk": true,
       "chapter": "extreme",
       "chapter_source": "heuristic:extreme",
-      "zone_types": "floor, track, landing, boost_pad, slalom, collectible, jump, spiral_drop, switchback, banked_turn, trap, boost_chain, merge, plunge, checkpoint, goal",
-      "unknown_zones": "boost_pad, spiral_drop, switchback, banked_turn, trap, boost_chain, merge, plunge",
+      "zone_types": "floor, track, landing, legacy_boost_pad, slalom, collectible, jump, spiral_drop, switchback, banked_turn, trap, boost_chain, merge, plunge, checkpoint, goal",
+      "unknown_zones": "legacy_boost_pad, spiral_drop, switchback, banked_turn, trap, boost_chain, merge, plunge",
       "migration_status": "archived (unsupported mechanics)",
-      "archive_reason": "Prototype branching, trap, boost-chain, and plunge mechanics are not implemented.",
+      "archive_reason": "Prototype branching, trap, boost-chain, and plunge mechanics are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "triage": "archive",
-      "triage_reason": "Prototype branching, trap, boost-chain, and plunge mechanics are not implemented.",
+      "triage_reason": "Prototype branching, trap, boost-chain, and plunge mechanics are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "difficulty": "extreme"
     },
     {
@@ -1364,12 +1364,12 @@
       "on_disk": true,
       "chapter": "extreme",
       "chapter_source": "heuristic:extreme",
-      "zone_types": "floor, track, landing, checkpoint, fork, spiral_staircase, trap_stair, platform, collectible, freefall, double_helix, boost_pad, staircase, goal",
-      "unknown_zones": "fork, spiral_staircase, trap_stair, platform, freefall, double_helix, boost_pad",
+      "zone_types": "floor, track, landing, checkpoint, fork, spiral_staircase, trap_stair, platform, collectible, freefall, double_helix, legacy_boost_pad, staircase, goal",
+      "unknown_zones": "fork, spiral_staircase, trap_stair, platform, freefall, double_helix, legacy_boost_pad",
       "migration_status": "archived (unsupported mechanics)",
-      "archive_reason": "Prototype fork, freefall, trap-stair, platform, and spiral-staircase mechanics are not implemented.",
+      "archive_reason": "Prototype fork, freefall, trap-stair, platform, and spiral-staircase mechanics are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "triage": "archive",
-      "triage_reason": "Prototype fork, freefall, trap-stair, platform, and spiral-staircase mechanics are not implemented.",
+      "triage_reason": "Prototype fork, freefall, trap-stair, platform, and spiral-staircase mechanics are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "difficulty": "extreme"
     },
     {
@@ -1526,12 +1526,12 @@
       "on_disk": true,
       "chapter": "tutorial",
       "chapter_source": "heuristic:tutorial",
-      "zone_types": "floor, track, boost_pad, collectible, checkpoint, spiral_drop, switchback, hazard, legacy_ramp, trap, jump, platform, stomp_pad, goal",
-      "unknown_zones": "boost_pad, spiral_drop, switchback, hazard, legacy_ramp, trap, platform, stomp_pad",
+      "zone_types": "floor, track, legacy_boost_pad, collectible, checkpoint, spiral_drop, switchback, hazard, legacy_ramp, trap, jump, platform, stomp_pad, goal",
+      "unknown_zones": "legacy_boost_pad, spiral_drop, switchback, hazard, legacy_ramp, trap, platform, stomp_pad",
       "migration_status": "archived (unsupported mechanics)",
-      "archive_reason": "Prototype mechanics are not implemented by the runtime zone registry. Its v1 \"ramp\" stamp (angle/length) was renamed legacy_ramp when v2 claimed \"ramp\" as a primitive.",
+      "archive_reason": "Prototype mechanics are not implemented by the runtime zone registry. Its v1 \"ramp\" stamp (angle/length) was renamed legacy_ramp when v2 claimed \"ramp\" as a primitive. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "triage": "archive",
-      "triage_reason": "Prototype mechanics are not implemented by the runtime zone registry. Its v1 \"ramp\" stamp (angle/length) was renamed legacy_ramp when v2 claimed \"ramp\" as a primitive.",
+      "triage_reason": "Prototype mechanics are not implemented by the runtime zone registry. Its v1 \"ramp\" stamp (angle/length) was renamed legacy_ramp when v2 claimed \"ramp\" as a primitive. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "difficulty": "extreme"
     },
     {
@@ -1574,12 +1574,12 @@
       "on_disk": true,
       "chapter": "extreme",
       "chapter_source": "heuristic:extreme",
-      "zone_types": "floor, track, landing, checkpoint, stairs, heat_zone, collectible, bridge, magma_spiral, eruption_zone, boost_pad, jump, slalom, lava_tsunami_zone, boss_caldera, collapsing_platform, victory_ramp, goal",
-      "unknown_zones": "stairs, heat_zone, bridge, magma_spiral, eruption_zone, boost_pad, lava_tsunami_zone, boss_caldera, collapsing_platform, victory_ramp",
+      "zone_types": "floor, track, landing, checkpoint, stairs, heat_zone, collectible, bridge, magma_spiral, eruption_zone, legacy_boost_pad, jump, slalom, lava_tsunami_zone, boss_caldera, collapsing_platform, victory_ramp, goal",
+      "unknown_zones": "stairs, heat_zone, bridge, magma_spiral, eruption_zone, legacy_boost_pad, lava_tsunami_zone, boss_caldera, collapsing_platform, victory_ramp",
       "migration_status": "archived (unsupported mechanics)",
-      "archive_reason": "Prototype heat, eruption, tsunami, collapsing-platform, and boss-caldera systems are not implemented.",
+      "archive_reason": "Prototype heat, eruption, tsunami, collapsing-platform, and boss-caldera systems are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "triage": "archive",
-      "triage_reason": "Prototype heat, eruption, tsunami, collapsing-platform, and boss-caldera systems are not implemented.",
+      "triage_reason": "Prototype heat, eruption, tsunami, collapsing-platform, and boss-caldera systems are not implemented. Its \"boost_pad\" placeholder was renamed legacy_boost_pad when v2 claimed \"boost_pad\" as a primitive.",
       "difficulty": "extreme"
     },
     {

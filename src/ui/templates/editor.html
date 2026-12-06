@@ -159,6 +159,11 @@
             <button type="button" id="editor-save-draft">Save Draft</button>
             <button type="button" id="editor-load-draft">Load Draft</button>
             <button type="button" id="editor-playtest">Playtest</button>
+            <button type="button" id="editor-playtest-here" title="Start the playtest at the selected zone">Playtest from here</button>
+        </div>
+        <div class="action-row" style="margin-top:6px">
+            <button type="button" id="editor-check-winnable" title="Headless autopilot (worker): from the selection, or from the spawn">Check winnable</button>
+            <button type="button" id="editor-record-solution" title="Ranked playtest: reach the goal to record the publish solution">Record solution</button>
         </div>
         <label style="margin-top:8px;display:block">Import <input type="file" id="editor-import" accept=".json,application/json"></label>
         <label style="margin-top:8px;display:block">Import Workshop <input type="file" id="editor-import-workshop" accept=".json,.zip,application/json,application/zip"></label>
@@ -169,5 +174,5 @@
         <button type="button" id="editor-exit" style="margin-top:8px;width:100%">Exit Editor</button>
     </section>
     <div id="editor-status">Ready</div>
-    <div id="editor-hint">Click place · Shift+click multi-select · Ctrl+Z undo · Space drop test marble · M return from playtest</div>
+    <div id="editor-hint">Click place · Shift+click multi-select · drag gizmo to move (Alt = height) · Ctrl+Z undo · Space drop test marble · M return from playtest · Publish needs a solution</div>
 </div>

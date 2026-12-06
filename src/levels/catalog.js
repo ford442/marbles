@@ -11,6 +11,14 @@ export let LEVELS = {};
 /** Maps loaded exclusively from JSON (manifest-driven). */
 export const JSON_LEVEL_IDS = new Set();
 
+/**
+ * The authored definition behind each JSON / editor / workshop level, by
+ * level id. Ranked runs hash it (src/game/ranked/map-hash.ts) so the server
+ * can tell which version of the map a run was played on.
+ * @type {Map<string, MapDefinition>}
+ */
+export const MAP_DEFINITIONS = new Map();
+
 /** @returns {boolean} */
 export function isDevLevelsEnabled() {
   if (typeof window === 'undefined') return false;
@@ -28,10 +36,12 @@ export function isDevLevelsEnabled() {
 export function initLevelCatalog(registry) {
   LEVELS = {};
   JSON_LEVEL_IDS.clear();
+  MAP_DEFINITIONS.clear();
 
   for (const mapDef of registry.getAllMaps()) {
     LEVELS[mapDef.id] = registry.convertMapToLevel(mapDef);
     JSON_LEVEL_IDS.add(mapDef.id);
+    MAP_DEFINITIONS.set(mapDef.id, mapDef);
   }
 
   return LEVELS;
@@ -72,11 +82,23 @@ export function getOrderedLevelIds() {
 }
 
 /**
- * Register a runtime-only level (editor playtest, imported drafts).
+ * Register a runtime-only level (editor playtest, imported drafts, workshop
+ * maps opened by link). `levelId` defaults to the map's own id; workshop maps
+ * register as `workshop:<id>` so they never shadow a shipped level.
  * @param {MapDefinition} mapDef
+ * @param {string} [levelId]
  * @returns {string}
  */
-export function registerCustomLevel(mapDef) {
-  LEVELS[mapDef.id] = mapToRuntimeLevel(mapDef, 'editor');
-  return mapDef.id;
+export function registerCustomLevel(mapDef, levelId = mapDef.id) {
+  LEVELS[levelId] = mapToRuntimeLevel(mapDef, 'editor');
+  MAP_DEFINITIONS.set(levelId, mapDef);
+  return levelId;
+}
+
+/**
+ * @param {string} levelId
+ * @returns {MapDefinition | undefined}
+ */
+export function getMapDefinition(levelId) {
+  return MAP_DEFINITIONS.get(levelId);
 }

@@ -3,6 +3,8 @@ import {
     resolveGraphicsQualityForInit,
     resolveWebGLContextOptions,
 } from '../rendering-defaults.js'
+import { requestedRenderBackend } from './render-backends.ts'
+import type { RenderBackendKind } from '../game/systems/render-pipeline.ts'
 import type { EngineContext } from '../types/engine-context.ts'
 import type { FrameState } from '../types/frame-host.ts'
 import type { GameHost } from '../types/game-host.ts'
@@ -15,6 +17,8 @@ export interface RendererRequest {
     type: RendererType
     /** True when the URL named the renderer explicitly. */
     explicit: boolean
+    /** Main-pass backend for the Filament renderer (`?renderer=webgpu` → WebGPU, else WebGL2). */
+    backend: RenderBackendKind
 }
 
 /** Entity id handed out by the adapter's EntityManager (game code treats it as opaque). */
@@ -118,10 +122,18 @@ export function getRequestedRendererMode(): RendererRequest {
 
     if (SIMPLE_RENDERER_VALUES.has(rendererParam) || params.has('webgl') || params.has('simpleRenderer') || params.has('debugRenderer')) {
         console.info('[Renderer] Simple WebGL2 debug renderer requested via URL (dev/e2e only)')
-        return { type: 'simple-webgl', explicit: true }
+        return { type: 'simple-webgl', explicit: true, backend: 'filament-webgl2' }
     }
 
-    return { type: 'filament', explicit: rendererParam === 'filament' || rendererParam === 'full' }
+    const backend = requestedRenderBackend(window.location.search)
+    if (backend === 'filament-webgpu') {
+        console.info('[Renderer] Filament WebGPU main pass requested via URL (falls back to WebGL2 when unavailable)')
+    }
+    return {
+        type: 'filament',
+        explicit: rendererParam === 'filament' || rendererParam === 'full' || backend === 'filament-webgpu',
+        backend,
+    }
 }
 
 export function persistRendererMode(type: string): void {

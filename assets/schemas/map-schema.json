@@ -13,10 +13,7 @@
   "properties": {
     "schemaVersion": {
       "type": "integer",
-      "enum": [
-        1,
-        2
-      ],
+      "enum": [1, 2],
       "description": "Level format version. Omit for 1; 2 enables primitives and [x,y,z] vectors."
     },
     "id": {
@@ -509,12 +506,64 @@
           "if": {
             "properties": {
               "type": {
+                "const": "boost_pad"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/boostPadZone"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "teleporter"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/teleporterZone"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "magnet"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/magnetZone"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "rail"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/definitions/railZone"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
                 "enum": [
                   "box",
                   "ramp",
                   "mover",
                   "spinner",
-                  "trigger"
+                  "trigger",
+                  "boost_pad",
+                  "teleporter",
+                  "magnet",
+                  "rail"
                 ]
               }
             }
@@ -1148,6 +1197,208 @@
         }
       },
       "description": "Prebuilt zone stamp (any registered non-primitive type)"
+    },
+    "boostPadZone": {
+      "type": "object",
+      "description": "Speed pad: a marble passing over it gains strength m/s along dir (Δv, mass-independent)",
+      "required": [
+        "type",
+        "pos"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "boost_pad"
+        },
+        "pos": {
+          "$ref": "#/definitions/vec3",
+          "description": "Centre of the pad's top surface"
+        },
+        "size": {
+          "$ref": "#/definitions/positiveVec3",
+          "description": "Pad footprint and thickness [w, h, l] (default [3, 0.1, 3])"
+        },
+        "rot": {
+          "$ref": "#/definitions/rotation"
+        },
+        "dir": {
+          "$ref": "#/definitions/vec3",
+          "description": "Push direction in the pad's local frame (default [0, 0, 1], i.e. along +Z after rot)"
+        },
+        "strength": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 60,
+          "description": "Δv in m/s (default 10)"
+        },
+        "cooldown": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Seconds before the same marble can be boosted again while it stays on the pad (default 0.5)"
+        },
+        "color": {
+          "$ref": "#/definitions/color"
+        }
+      }
+    },
+    "teleporterZone": {
+      "type": "object",
+      "description": "Paired portals: entering the volume at pos moves the marble to exit (and back, when twoWay)",
+      "required": [
+        "type",
+        "pos",
+        "exit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "teleporter"
+        },
+        "pos": {
+          "$ref": "#/definitions/vec3",
+          "description": "Entrance volume centre"
+        },
+        "exit": {
+          "$ref": "#/definitions/vec3",
+          "description": "Exit volume centre (the marble arrives here)"
+        },
+        "size": {
+          "$ref": "#/definitions/positiveVec3",
+          "description": "Size of both volumes (default [2, 2, 2])"
+        },
+        "twoWay": {
+          "type": "boolean",
+          "description": "The exit is also an entrance back to pos (default false)"
+        },
+        "keepVelocity": {
+          "type": "boolean",
+          "description": "Keep the marble's velocity through the portal (default true)"
+        },
+        "exitVelocity": {
+          "$ref": "#/definitions/vec3",
+          "description": "Velocity on arrival when keepVelocity is false (default [0, 0, 0])"
+        },
+        "color": {
+          "$ref": "#/definitions/color"
+        },
+        "exitColor": {
+          "$ref": "#/definitions/color"
+        }
+      }
+    },
+    "magnetZone": {
+      "type": "object",
+      "description": "Inverse-power attractor (strength > 0) or repeller (< 0), MarblePhysics computeForceField",
+      "required": [
+        "type",
+        "pos",
+        "strength"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "magnet"
+        },
+        "pos": {
+          "$ref": "#/definitions/vec3"
+        },
+        "strength": {
+          "type": "number",
+          "minimum": -500,
+          "maximum": 500,
+          "description": "Acceleration in m/s² at 1 m (scaled by 1/d^falloff); negative repels"
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "No effect beyond this distance (default 8)"
+        },
+        "falloff": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Distance exponent (default 2)"
+        },
+        "minDist": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "description": "Distance clamp near the core (default 0.75)"
+        },
+        "size": {
+          "$ref": "#/definitions/positiveVec3",
+          "description": "Core size (default [1, 1, 1])"
+        },
+        "solid": {
+          "type": "boolean",
+          "description": "The core is a solid block (default false: visual only)"
+        },
+        "color": {
+          "$ref": "#/definitions/color"
+        }
+      }
+    },
+    "railZone": {
+      "type": "object",
+      "description": "Grind rail: a marble within radius of the polyline is held on it by a spring (closestPointOnSegment + computeSpringForce) and optionally driven along it",
+      "required": [
+        "type",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "rail"
+        },
+        "path": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/vec3"
+          },
+          "description": "Rail polyline; the marble's centre rides on it"
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "description": "Capture / release distance from the rail (default 1.2)"
+        },
+        "stiffness": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000,
+          "description": "Spring stiffness, (m/s²)/m (default 80)"
+        },
+        "damping": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Spring damping along the pull axis (default 8)"
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "Drive the marble along the rail up to this speed in m/s (default 0: no drive)"
+        },
+        "drive": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "Drive acceleration in m/s² while below speed (default 20)"
+        },
+        "reverse": {
+          "type": "boolean",
+          "description": "Drive toward the first point instead of the last"
+        },
+        "color": {
+          "$ref": "#/definitions/color"
+        }
+      }
     }
   },
   "anyOf": [

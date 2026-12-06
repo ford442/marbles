@@ -9,6 +9,7 @@ import {
     getBreadcrumbs,
     isGpuComputeDisabled,
     prefixSumCpu,
+    prefixSumU32Cpu,
     reduceF32Cpu,
     reduceIdentity,
     adoptDevice,
@@ -87,7 +88,8 @@ function testBatchedDistanceGolden() {
  * the block totals, then scatter. Pins the kernel's decomposition against the
  * golden so a parity break localises to a pass.
  */
-function compactLikeKernel(flags, threshold, workgroupSize) {
+function compactLikeKernel(flags, threshold, workgroupSize, keep = 'above') {
+    const passes = (v) => (v >= threshold) !== (keep === 'below');
     const count = flags.length;
     const blocks = Math.max(1, Math.ceil(count / workgroupSize));
     const localOffsets = new Uint32Array(count);
@@ -97,7 +99,7 @@ function compactLikeKernel(flags, threshold, workgroupSize) {
         let running = 0;
         for (let lane = 0; lane < workgroupSize; lane++) {
             const i = b * workgroupSize + lane;
-            const p = i < count && flags[i] >= threshold ? 1 : 0;
+            const p = i < count && passes(flags[i]) ? 1 : 0;
             if (i < count) localOffsets[i] = running;
             running += p;
         }
@@ -114,7 +116,7 @@ function compactLikeKernel(flags, threshold, workgroupSize) {
 
     const indices = new Uint32Array(running);
     for (let i = 0; i < count; i++) {
-        if (flags[i] < threshold) continue;
+        if (!passes(flags[i])) continue;
         indices[blockSums[Math.floor(i / workgroupSize)] + localOffsets[i]] = i;
     }
     return { indices, count: running };
@@ -186,7 +188,185 @@ function testReduceKernelParity() {
     }
 }
 
+function testCompactKeepBelow() {
+    // "Points within radius" over squared distances: keep d2 < r2.
+    const d2 = Float32Array.from([1, 400, 99.9, 100, NaN, 0]);
+    const { indices, count } = compactF32Cpu(d2, 100, d2.length, undefined, 'below');
+    // NaN fails `>=`, so `below` keeps it — the WGSL predicate does the same.
+    assert.deepEqual(Array.from(indices.subarray(0, count)), [0, 2, 4, 5]);
+    // Default stays `>=`.
+    assert.deepEqual(Array.from(compactF32Cpu(d2, 100).indices.subarray(0, 2)), [1, 3]);
+
+    let seed = 7;
+    const rand = () => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed / 0x7fffffff;
+    };
+    for (const n of [0, 1, 64, 65, 500, 4097]) {
+        const data = new Float32Array(n);
+        for (let i = 0; i < n; i++) data[i] = rand() * 1000;
+        const golden = compactF32Cpu(data, 250, n, undefined, 'below');
+        const kernel = compactLikeKernel(data, 250, CHORES_WORKGROUP_SIZE, 'below');
+        assert.equal(kernel.count, golden.count, `keep:below count mismatch at n=${n}`);
+        assert.deepEqual(Array.from(kernel.indices), Array.from(golden.indices.subarray(0, golden.count)));
+    }
+}
+
+function testPrefixSumU32Golden() {
+    const values = Uint32Array.from([3, 0, 2, 5, 1]);
+    const ex = prefixSumU32Cpu(values);
+    assert.deepEqual(Array.from(ex.values), [0, 3, 3, 5, 10]);
+    assert.equal(ex.total, 11);
+    const inc = prefixSumU32Cpu(values, { inclusive: true });
+    assert.deepEqual(Array.from(inc.values), [3, 3, 5, 10, 11]);
+    assert.equal(inc.total, 11);
+    assert.equal(prefixSumU32Cpu(new Uint32Array(0)).total, 0);
+    assert.deepEqual(Array.from(prefixSumU32Cpu(values, { count: 2 }).values), [0, 3]);
+    // u32 wraparound, as the WGSL kernel does.
+    const wrap = prefixSumU32Cpu(Uint32Array.from([0xffffffff, 2]), { inclusive: true });
+    assert.deepEqual(Array.from(wrap.values), [0xffffffff, 1]);
+    assert.equal(wrap.total, 1);
+}
+
+/**
+ * JS mirror of prefix_sum_u32.wgsl + `WebGPUChoresBackend.prefixSumU32`: the
+ * recursive block_scan down-sweep and add_offsets up-sweep, at any depth.
+ */
+function prefixSumLikeKernel(values, inclusive, wg) {
+    const blockScan = (input, n, inc) => {
+        const blocks = Math.ceil(n / wg);
+        const out = new Uint32Array(n);
+        const sums = new Uint32Array(blocks);
+        for (let b = 0; b < blocks; b++) {
+            let running = 0;
+            for (let lane = 0; lane < wg; lane++) {
+                const i = b * wg + lane;
+                const v = i < n ? input[i] : 0;
+                running = (running + v) >>> 0;
+                if (i < n) out[i] = inc ? running : (running - v) >>> 0;
+            }
+            sums[b] = running;
+        }
+        return { out, sums, blocks };
+    };
+    const level = (input, n, inc) => {
+        const { out, sums, blocks } = blockScan(input, n, inc);
+        if (blocks === 1) return { out, total: sums[0] };
+        const scanned = level(sums, blocks, false);
+        for (let i = 0; i < n; i++) out[i] = (out[i] + scanned.out[Math.floor(i / wg)]) >>> 0;
+        return { out, total: scanned.total };
+    };
+    if (values.length === 0) return { values: new Uint32Array(0), total: 0 };
+    const { out, total } = level(values, values.length, inclusive);
+    return { values: out, total };
+}
+
+function testPrefixSumKernelParity() {
+    let seed = 99;
+    const rand = () => {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        return seed / 0x7fffffff;
+    };
+    // 4097 and 262145 need two and three levels at a workgroup of 64.
+    for (const n of [0, 1, 63, 64, 65, 4096, 4097, 262145]) {
+        const values = new Uint32Array(n);
+        for (let i = 0; i < n; i++) values[i] = Math.floor(rand() * 16);
+        for (const inclusive of [false, true]) {
+            const golden = prefixSumU32Cpu(values, { inclusive });
+            const kernel = prefixSumLikeKernel(values, inclusive, CHORES_WORKGROUP_SIZE);
+            assert.equal(kernel.total, golden.total, `total mismatch n=${n} inclusive=${inclusive}`);
+            assert.deepEqual(kernel.values, golden.values, `values mismatch n=${n} inclusive=${inclusive}`);
+        }
+    }
+}
+
 // ── Dispatcher ───────────────────────────────────────────────────────────────
+
+async function testPrefixSumJobCpuAndGpu() {
+    resetState();
+    const cpu = await runJob({ op: 'prefix_sum_u32', data: Uint32Array.from([1, 2, 3]) });
+    assert.equal(cpu.backend, 'cpu');
+    assert.deepEqual(Array.from(cpu.values), [0, 1, 3]);
+    assert.equal(cpu.total, 6);
+    assert.equal(cpu.gpuBuffer, null);
+
+    adoptDevice({ lost: new Promise(() => {}) });
+    const seen = [];
+    _testExports.setGpuBackendForTest({
+        async prefixSumU32(job) {
+            seen.push([job.count, job.inclusive, job.readValues]);
+            return { values: null, total: 9, gpuBuffer: 'scan' };
+        },
+        dispose() {},
+    });
+    const gpu = await runJob({ op: 'prefix_sum_u32', data: new Uint32Array(5), inclusive: true, readValues: false });
+    assert.equal(gpu.backend, 'webgpu');
+    assert.equal(gpu.total, 9);
+    assert.equal(gpu.gpuBuffer, 'scan');
+    assert.deepEqual(seen, [[5, true, false]]);
+    // Resident input needs an explicit count.
+    await assert.rejects(() => runJob({ op: 'prefix_sum_u32', data: { resident: true } }), /count/);
+    releaseDevice();
+}
+
+async function testGpuJobsAreSerialized() {
+    resetState();
+    adoptDevice({ lost: new Promise(() => {}) });
+    let active = 0;
+    let maxActive = 0;
+    const order = [];
+    _testExports.setGpuBackendForTest({
+        async compactF32(job) {
+            active += 1;
+            maxActive = Math.max(maxActive, active);
+            await new Promise((r) => setTimeout(r, 5));
+            order.push(job.count);
+            active -= 1;
+            return { indices: new Uint32Array(0), count: 0, gpuBuffer: 'buf' };
+        },
+        dispose() {},
+    });
+    await Promise.all([
+        runJob({ op: 'compact_f32', data: new Float32Array(1) }),
+        runJob({ op: 'compact_f32', data: new Float32Array(2) }),
+        runJob({ op: 'compact_f32', data: new Float32Array(3) }),
+    ]);
+    // Scratch buffers are shared per op: jobs must never overlap on the queue.
+    assert.equal(maxActive, 1);
+    assert.deepEqual(order, [1, 2, 3]);
+    releaseDevice();
+}
+
+async function testCompactKeepAndResidentDistanceRouting() {
+    resetState();
+    adoptDevice({ lost: new Promise(() => {}) });
+    const seen = {};
+    _testExports.setGpuBackendForTest({
+        async batchedDistance(job) {
+            seen.readDistances = job.readDistances;
+            return { distances: null, gpuBuffer: 'distBuf' };
+        },
+        async compactF32(job) {
+            seen.keep = job.keep;
+            seen.data = job.data;
+            return { indices: Uint32Array.from([0]), count: 1, gpuBuffer: 'idx' };
+        },
+        dispose() {},
+    });
+    const dist = await runJob({ op: 'batched_distance', points: new Float32Array(6), readDistances: false });
+    assert.equal(dist.distances, null);
+    assert.equal(dist.gpuBuffer, 'distBuf');
+    const compact = await runJob({ op: 'compact_f32', data: dist.gpuBuffer, count: 2, threshold: 4, keep: 'below' });
+    assert.equal(compact.count, 1);
+    assert.deepEqual(seen, { readDistances: false, keep: 'below', data: 'distBuf' });
+    releaseDevice();
+
+    // CPU path ignores readDistances and returns host data.
+    const cpu = await runJob({ op: 'batched_distance', points: Float32Array.from([3, 4, 0]), readDistances: false });
+    assert.equal(cpu.backend, 'cpu');
+    assert.deepEqual(Array.from(cpu.distances), [5]);
+    assert.equal(cpu.gpuBuffer, null);
+}
 
 async function testRunJobFallsBackToCpuWithoutDevice() {
     resetState();
@@ -278,7 +458,7 @@ async function testGpuJobRoutesThroughAdoptedBackend() {
             calls.push(['compact', job.count]);
             return { indices: Uint32Array.from([1, 4]), count: 2, gpuBuffer: 'buf' };
         },
-        async batchedDistance() { return Float32Array.from([1]); },
+        async batchedDistance() { return { distances: Float32Array.from([1]), gpuBuffer: 'dist' }; },
         dispose() {},
     });
 
@@ -339,7 +519,7 @@ async function testGpuBufferJobHasNoCpuFallback() {
 }
 
 function testOpsList() {
-    assert.deepEqual(CHORE_OPS, ['reduce_f32', 'compact_f32', 'batched_distance']);
+    assert.deepEqual(CHORE_OPS, ['reduce_f32', 'compact_f32', 'batched_distance', 'prefix_sum_u32']);
     assert.equal(CHORES_WORKGROUP_SIZE, 64);
 }
 
@@ -353,6 +533,9 @@ testKillSwitch();
 testAdoptDeviceNeverCreatesOne();
 testStaleOwnerCannotReleaseReplacement();
 testOpsList();
+testCompactKeepBelow();
+testPrefixSumU32Golden();
+testPrefixSumKernelParity();
 
 await testRunJobFallsBackToCpuWithoutDevice();
 await testUnknownOpRejects();
@@ -360,6 +543,9 @@ await testKillSwitchBeatsAdoptedDevice();
 await testGpuJobRoutesThroughAdoptedBackend();
 await testGpuFailureFallsBackAndLeavesBreadcrumb();
 await testGpuBufferJobHasNoCpuFallback();
+await testPrefixSumJobCpuAndGpu();
+await testGpuJobsAreSerialized();
+await testCompactKeepAndResidentDistanceRouting();
 
 resetState();
 console.log('gpu-chores tests passed');

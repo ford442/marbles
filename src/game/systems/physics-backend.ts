@@ -916,6 +916,7 @@ export async function createPhysicsBackend(
 export async function activatePhysicsBackendForLevel(
     game: PhysicsBackendHost,
     levelId: string,
+    { rankedMode = false }: { rankedMode?: boolean } = {},
 ): Promise<'worker' | 'main'> {
     const search = typeof window !== 'undefined' ? window.location.search : '';
     const useWorker = shouldUsePhysicsWorker({
@@ -929,6 +930,7 @@ export async function activatePhysicsBackendForLevel(
         editorMode: isEditorMode(),
         levelId,
         lowPowerDevice: detectPlatformProfile().prefersLowPower,
+        rankedMode,
     });
 
     if (useWorker && game.workerPhysicsBackend?._ready) {

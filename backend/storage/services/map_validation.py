@@ -20,7 +20,7 @@ _SCHEMA_PATH = Path(os.environ.get("MARBLES_MAP_SCHEMA_PATH", _REPO_ROOT / "asse
 _HANDLERS_PATH = Path(os.environ.get("MARBLES_ZONE_HANDLERS_PATH", _REPO_ROOT / "assets" / "schemas" / "zone-handlers.json"))
 
 # Kept in sync with src/levels/map-normalize.js PRIMITIVE_ZONE_TYPES.
-PRIMITIVE_ZONE_TYPES = frozenset({"box", "ramp", "mover", "spinner", "trigger"})
+PRIMITIVE_ZONE_TYPES = frozenset({"box", "ramp", "mover", "spinner", "trigger", "boost_pad", "teleporter", "magnet", "rail"})
 
 
 @lru_cache(maxsize=1)

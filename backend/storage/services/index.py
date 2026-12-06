@@ -76,10 +76,9 @@ async def get_item_metadata(item_id: str, type: Optional[str] = None) -> dict:
 
 async def health_check():
     """Returns storage manager status and index counts."""
-    from ..client import bucket
     status = {}
     for item_type, config in STORAGE_MAP.items():
-        if item_type == "default":
+        if item_type == "default" or not config["index"]:
             continue
         try:
             items = await run_io(_read_json_sync, config["index"])

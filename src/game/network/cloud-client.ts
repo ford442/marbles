@@ -37,7 +37,11 @@ export interface CloudGame {
 export interface LeaderboardEntry {
     rank?: number;
     displayName?: string;
+    /** Seconds; the API sends `timeSec` (server-verified), mirrored here for the UI. */
     bestTime?: number;
+    timeSec?: number;
+    steps?: number;
+    marbleId?: string;
     ghostId?: string;
     [key: string]: unknown;
 }
@@ -187,7 +191,8 @@ export function scheduleQueueFlush(): void {
     }
 }
 
-async function apiFetch(path: string, options: RequestInit = {}): Promise<Response | null> {
+/** Authenticated request to the Marbles API; null when no API URL or device id. */
+export async function apiFetch(path: string, options: RequestInit = {}): Promise<Response | null> {
     const base = getApiUrl();
     const headers = authHeaders();
     if (!base || !headers) return null;
@@ -234,19 +239,9 @@ async function processQueueItem(item: QueueItem): Promise<boolean> {
         return res?.ok === true;
     }
 
-    if (item.op === 'ghost') {
-        const res = await apiFetch('/v1/marbles/ghosts', {
-            method: 'POST',
-            body: JSON.stringify({
-                levelId: item.payload.levelId,
-                bestTime: item.payload.bestTime,
-                blob: item.payload.blob,
-                displayName: getDisplayName(),
-            }),
-        });
-        return res?.ok === true;
-    }
-
+    // Legacy client-uploaded position ghosts can't be verified, so the API no
+    // longer ranks them (410 Gone). Drop any still queued from older builds;
+    // ranked runs are submitted as input tracks instead (game/network/ranked-api.ts).
     return true;
 }
 
@@ -266,10 +261,12 @@ export function scheduleProgressSync(campaignSave: Partial<CampaignSave> | null 
     });
 }
 
-export function scheduleGhostUpload(levelId: string, blob: string, bestTime: number): void {
-    if (!isCloudEnabled() || !blob || !levelId) return;
-    enqueue({ op: 'ghost', payload: { levelId, blob, bestTime }, ts: Date.now() });
-}
+/**
+ * Retired: leaderboards only take server-verified ranked runs now
+ * (`submitRun` in game/network/ranked-api.ts). Kept so local-best ghost saves
+ * (GhostReplay.saveBestRecording) still compile against it.
+ */
+export function scheduleGhostUpload(_levelId: string, _blob: string, _bestTime: number): void {}
 
 export async function fetchRemoteProgress(): Promise<Partial<CampaignSave> | null> {
     if (!isCloudEnabled()) return null;
@@ -287,19 +284,20 @@ export async function fetchRemoteProgress(): Promise<Partial<CampaignSave> | nul
     }
 }
 
-export async function fetchLeaderboard(levelId: string): Promise<unknown[]> {
+export async function fetchLeaderboard(levelId: string, limit = 10): Promise<unknown[]> {
     if (!getApiUrl()) return [];
-    const cached = LEADERBOARD_CACHE.get(levelId);
+    const key = `${levelId}|${limit}`;
+    const cached = LEADERBOARD_CACHE.get(key);
     if (cached && Date.now() - cached.at < 30000) {
         return cached.entries;
     }
 
     try {
-        const res = await apiFetch(`/v1/marbles/leaderboards/${levelId}`);
+        const res = await apiFetch(`/v1/marbles/leaderboards/${encodeURIComponent(levelId)}?limit=${limit}`);
         if (!res?.ok) return [];
-        const data = (await res.json()) as { entries?: unknown[] };
-        const entries = data.entries || [];
-        LEADERBOARD_CACHE.set(levelId, { entries, at: Date.now() });
+        const data = (await res.json()) as { entries?: LeaderboardEntry[] };
+        const entries = (data.entries || []).map((e) => ({ ...e, bestTime: e.bestTime ?? e.timeSec }));
+        LEADERBOARD_CACHE.set(key, { entries, at: Date.now() });
         return entries;
     } catch (e) {
         console.warn('[CLOUD] Leaderboard fetch failed:', e);
@@ -314,7 +312,7 @@ export async function fetchAndImportGhost(
 ): Promise<boolean> {
     if (!ghostReplay || !ghostId) return false;
     try {
-        const res = await apiFetch(`/v1/marbles/ghosts/${ghostId}`);
+        const res = await apiFetch(`/v1/marbles/ghosts/${encodeURIComponent(ghostId)}`);
         if (!res?.ok) return false;
         const data = (await res.json()) as { blob?: unknown; levelId?: string };
         if (typeof data.blob !== 'string') return false;
@@ -366,8 +364,8 @@ export class CloudClient {
         this.game.campaignProgress.save({ skipCloud: true });
     }
 
-    fetchLeaderboard(levelId: string): Promise<unknown[]> {
-        return fetchLeaderboard(levelId);
+    fetchLeaderboard(levelId: string, limit?: number): Promise<unknown[]> {
+        return fetchLeaderboard(levelId, limit);
     }
 
     async loadLeaderboardGhost(ghostId: string, levelId?: string): Promise<boolean> {

@@ -280,6 +280,13 @@ export class InitSettingsTabs {
             })
         }
 
+        const rankedRuns = inputById('setting-ranked-runs')
+        if (rankedRuns) {
+            rankedRuns.addEventListener('change', () => {
+                void import('../game/ranked/ranked-mode.ts').then((m) => m.setRankedPreference(rankedRuns.checked))
+            })
+        }
+
         const cloudDisplayName = inputById('setting-cloud-display-name')
         if (cloudDisplayName) {
             cloudDisplayName.addEventListener('change', () => {
@@ -393,6 +400,10 @@ export class InitSettingsTabs {
 
             const cloudDisplayName = inputById('setting-cloud-display-name')
             if (cloudDisplayName) cloudDisplayName.value = m.getDisplayName()
+        })
+        void import('../game/ranked/ranked-mode.ts').then((m) => {
+            const rankedRuns = inputById('setting-ranked-runs')
+            if (rankedRuns) rankedRuns.checked = m.getRankedPreference()
         })
     }
 }

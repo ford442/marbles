@@ -1,4 +1,49 @@
 import { GameLoopSyncMethods, type GameLoopSyncMethodsHost } from '../../game-loop/sync.ts';
+import type { ContextProfile } from '../../rendering/context-profile.js';
+import type { FilamentHandle, FilamentModule } from '../../types/filament.ts';
+
+/**
+ * Which Filament driver renders the main pass. `filament-webgl2` is the
+ * shipping path; `filament-webgpu` is gated behind `?renderer=webgpu` and only
+ * becomes live once the vendored Filament web build exposes a WebGPU backend
+ * (see `docs/RENDER_BACKENDS.md`).
+ */
+export type RenderBackendKind = 'filament-webgl2' | 'filament-webgpu';
+
+/** The graphics API the main pass actually ended up on. */
+export type RenderApi = 'webgl2' | 'webgpu';
+
+/** What a backend's engine creation produced. */
+export interface RenderBackendEngine {
+    engine: FilamentHandle;
+    /** The API Filament really bound (a build may ignore a WebGPU request). */
+    api: RenderApi;
+}
+
+/**
+ * One main-pass renderer. Implementations live in `rendering/render-backends.ts`;
+ * `createRenderBackendEngine` picks one and falls back to WebGL2.
+ */
+export interface RenderBackend {
+    readonly kind: RenderBackendKind;
+    readonly api: RenderApi;
+    /** `''` when this backend can run here, otherwise why it cannot. */
+    unsupportedReason(Filament: FilamentModule): string;
+    /** Create the Filament engine on `canvas` with the session's context profile. */
+    createEngine(Filament: FilamentModule, canvas: HTMLCanvasElement, profile: ContextProfile): RenderBackendEngine;
+}
+
+/** Telemetry snapshot (`window.renderBackendInfo`, perf monitor, quality governor). */
+export interface RenderBackendInfo {
+    requested: RenderBackendKind;
+    active: RenderBackendKind;
+    api: RenderApi;
+    /** `''` when the requested backend is the active one. */
+    fallbackReason: string;
+    adapter: { vendor: string; architecture: string; device: string; description: string } | null;
+    deviceClass: ContextProfile['deviceClass'];
+    quality: ContextProfile['quality'];
+}
 
 /** Game surface the render pipeline drives each frame (the remaining game-loop mixins). */
 export interface RenderPipelineFrameHost {

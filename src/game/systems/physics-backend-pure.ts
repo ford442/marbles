@@ -18,6 +18,8 @@ export interface PhysicsWorkerOptions {
     levelId?: string | null;
     /** From `detectPlatformProfile().prefersLowPower` (mobile or <=4 cores). */
     lowPowerDevice?: boolean;
+    /** A ranked run (src/game/ranked/): its world is stepped on the main thread by the run itself. */
+    rankedMode?: boolean;
 }
 
 export function shouldUsePhysicsWorker(options: PhysicsWorkerOptions = {}): boolean {
@@ -28,6 +30,7 @@ export function shouldUsePhysicsWorker(options: PhysicsWorkerOptions = {}): bool
         editorMode = false,
         levelId = null,
         lowPowerDevice = false,
+        rankedMode = false,
     } = options;
 
     // Default-on for capable desktops; `?physicsWorker=0` is the kill switch and
@@ -42,6 +45,9 @@ export function shouldUsePhysicsWorker(options: PhysicsWorkerOptions = {}): bool
     // Party Race / `?hostAuth=1` are eligible: HostSim only enqueues inputs and
     // reads snapshots; the worker's fixed-step clock is the one host clock.
     if (editorMode) return false;
+    // A ranked run steps its own headless world in lockstep with the frame
+    // loop's clock (src/game/ranked/ranked-run.ts), never through the ring.
+    if (rankedMode) return false;
     if (levelId != null && !isManifestLevel(levelId)) return false;
     return true;
 }

@@ -251,3 +251,87 @@ testValidatorWarnsOnModelZoneMissingModelRef();
 testValidatorNoWarningsOnCleanMap();
 testPrimitiveStampsAndV2RoundTrip();
 console.log('Map editor tests passed');
+
+// ── Editor v2: gizmo, gameplay primitives, solutions, autopilot check ───────
+{
+    const { pickGizmoHandle, gizmoDelta, GIZMO_ARM } = await import('../src/editor/gizmo.ts');
+    const a = { x: 10, y: 2, z: -4 };
+    assert.equal(pickGizmoHandle(a, { x: 10.2, z: -4.1 }), 'xz', 'centre square');
+    assert.equal(pickGizmoHandle(a, { x: 10.2, z: -4.1 }, 1, true), 'y', 'Alt on the centre drags height');
+    assert.equal(pickGizmoHandle(a, { x: 10 + GIZMO_ARM - 0.2, z: -3.8 }), 'x', 'X arm');
+    assert.equal(pickGizmoHandle(a, { x: 10.3, z: -4 + GIZMO_ARM }), 'z', 'Z arm');
+    assert.equal(pickGizmoHandle(a, { x: 6, z: -4 }), null, 'behind the arms misses');
+    assert.equal(pickGizmoHandle(a, { x: 10 + 2 * GIZMO_ARM, z: -4 }, 2), 'x', 'arms scale with zoom');
+    const snap = { enabled: true, gridSize: 1 };
+    const start = { x: 0, z: 0, screenY: 300 };
+    assert.deepEqual(gizmoDelta('x', start, { x: 2.6, z: 5, screenY: 0 }, snap), { x: 3, y: 0, z: 0 }, 'X arm: x only, snapped');
+    assert.deepEqual(gizmoDelta('z', start, { x: 2.6, z: -1.4, screenY: 0 }, snap), { x: 0, y: 0, z: -1 });
+    assert.deepEqual(gizmoDelta('xz', start, { x: 1.2, z: 1.7, screenY: 0 }, snap), { x: 1, y: 0, z: 2 });
+    assert.deepEqual(gizmoDelta('y', start, { x: 9, z: 9, screenY: 260 }, snap), { x: 0, y: 2, z: 0 }, 'dragging up raises');
+    assert.deepEqual(gizmoDelta('xz', start, { x: 1.2, z: 1.7, screenY: 0 }, { enabled: false, gridSize: 1 }), { x: 1.2, y: 0, z: 1.7 });
+}
+
+{
+    const { solutionKey } = await import('../src/editor/map-document.ts');
+    const map = createEmptyMap();
+    const key = solutionKey(serializeMap(map));
+    map.name = 'Renamed';
+    map.medals = { gold: 10, silver: 20, bronze: 30 };
+    assert.equal(solutionKey(serializeMap(map)), key, 'metadata edits keep the solution valid');
+    const doc = new MapDocument(map);
+    doc.execute(cmdMoveZones(map, [0], { x: 1 }));
+    assert.notEqual(solutionKey(serializeMap(map)), key, 'moving geometry invalidates the solution');
+}
+
+{
+    // Gameplay primitive stamps place schema-valid v2 zones; move/rotate keep them valid.
+    const map = createEmptyMap();
+    const doc = new MapDocument(map);
+    for (const id of ['prim_boost_pad', 'prim_teleporter', 'prim_magnet', 'prim_rail']) {
+        doc.execute(cmdPlaceZone(map, createZoneFromStamp(STAMP_BY_ID[id], { x: 4, y: 0, z: 2 })));
+    }
+    syncGoalsFromZones(map);
+    let result = validateMap(serializeMap(map));
+    assert.equal(result.valid, true, result.errors.join('; '));
+    assert.equal(map.schemaVersion, 2);
+    const idx = map.zones.map((z, i) => i).slice(-4);
+    doc.execute(cmdMoveZones(map, idx, { x: 2, y: 1, z: -3 }));
+    const tele = map.zones.find((z) => z.type === 'teleporter');
+    assert.deepEqual([tele.pos.x, tele.exit.z], [6, 11], 'a teleporter moves its entrance and exit together');
+    doc.execute(cmdRotateZones(map, idx, Math.PI / 2));
+    const rail = map.zones.find((z) => z.type === 'rail');
+    assert.ok(Math.abs(rail.path[1].x - (rail.path[0].x + 12)) < 1e-9 && Math.abs(rail.path[1].z - rail.path[0].z) < 1e-9,
+        'rotating a rail swings its path about the first point');
+    assert.equal(map.zones.find((z) => z.type === 'magnet').rot, undefined, 'magnets get no rot (closed schema)');
+    result = validateMap(serializeMap(map));
+    assert.equal(result.valid, true, `still valid after move/rotate: ${result.errors.join('; ')}`);
+}
+
+{
+    // The editor's autopilot check proves a simple map winnable, and its
+    // publish solution is exactly what the server verifier accepts.
+    const { checkMapWinnable } = await import('../src/editor/autopilot-check.ts');
+    const { verifyRun } = await import('../server/verify-run.ts');
+    const map = createEmptyMap();
+    map.zones.push({ type: 'goal', pos: { x: 0, y: -1.5, z: 10 } });
+    syncGoalsFromZones(map);
+    const payload = serializeMap(map);
+    const report = await checkMapWinnable(payload);
+    assert.equal(report.solved, true, report.reason ?? '');
+    assert.deepEqual(report.staticProblems, []);
+    assert.ok(report.track?.startsWith('m3i1:'), 'a publish solution track');
+    const verdict = await verifyRun({ map: JSON.parse(JSON.stringify(payload)), marbleId: report.marbleId, inputs: report.track, claimedSteps: report.steps });
+    assert.equal(verdict.ok, true, verdict.reason ?? '');
+    assert.equal(verdict.steps, report.steps);
+
+    const fromHere = await checkMapWinnable(payload, { from: { x: 0, y: 2, z: 5 } });
+    assert.equal(fromHere.solved, true, 'from a point closer to the goal');
+    assert.equal(fromHere.track, null, 'a run from a custom start is never a publish solution');
+
+    const noGoalFloor = serializeMap(createEmptyMap());
+    noGoalFloor.goals = [{ id: 1, range: { x: [-2, 2], y: [0, 2], z: [200, 204] } }];
+    const unwinnable = await checkMapWinnable(noGoalFloor, { maxSteps: 900 });
+    assert.equal(unwinnable.solved, false);
+    assert.match(unwinnable.reason, /autopilot didn't reach the goal/);
+}
+console.log('Map editor v2 tests passed');

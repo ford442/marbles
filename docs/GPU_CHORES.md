@@ -38,7 +38,9 @@ const { indices, count, backend } = await runJob({
 |---|---|---|
 | `reduce_f32` | `{ data, count?, reduce: 'sum' \| 'min' \| 'max' }` | `{ value, backend }` |
 | `compact_f32` | `{ data, count?, threshold?, readIndices? }` | `{ indices, count, gpuBuffer, backend }` |
-| `batched_distance` | `{ points, origin, squared? }` | `{ distances, backend }` |
+| `compact_f32` | `keep: 'below'` keeps `< threshold` instead of `>= threshold` | (same) |
+| `batched_distance` | `{ points, origin, squared?, readDistances? }` | `{ distances, gpuBuffer, backend }` |
+| `prefix_sum_u32` | `{ data, count?, inclusive?, readValues? }` | `{ values, total, gpuBuffer, backend }` |
 
 `data` may be a `Float32Array` or a `GPUBuffer` that is already resident. When
 it is resident nothing is uploaded, and with `readIndices: false` only the
@@ -46,6 +48,23 @@ survivor count crosses the bus — the index list stays on the GPU for a rendere
 that can consume it directly.
 
 All kernels are 1-D `@workgroup_size(64)`.
+
+`batched_distance` with `readDistances: false` leaves the distances on the GPU
+(`distances: null`), so it chains straight into `compact_f32` with
+`keep: 'below'` — "indices of points within r", with only the survivors read
+back. That is how `GpuMarbleCuller` runs (`src/rendering/gpu-marble-culler.js`).
+
+`prefix_sum_u32` is hierarchical: a 64-wide block scan per level, recursing on
+the block totals, then an `add_offsets` up-sweep — every level in one compute
+pass, and no single-threaded pass (unlike `compact_f32`'s `scan_blocks`, which
+is fine for the 8k particle pool but not at scale). It covers up to 65535 × 64
+elements, and u32 sums wrap on both backends. It is the building block for
+compaction past the particle pool and for particle sorting.
+
+GPU jobs run **one at a time**: every op reuses keyed scratch buffers
+(`compact:indices`, `dist:out`, …), and the particle alive-prune and the marble
+culler both compact. A resident `gpuBuffer` in a result is valid until the
+next job of the same op.
 
 ## Device adoption
 
@@ -92,9 +111,15 @@ list (`src/webgpu/alive-prune.js`). One `gpu-job-failed` is enough to drop the
 backend to the legacy flag readback for the rest of the session.
 
 `CullingManager` is intentionally untouched: `isVisible()` is a synchronous
-per-entity call and chores jobs are async, so batching it would mean reshaping
-the culling frame. `batched_distance` is available for that work when someone
-takes it on.
+per-entity call and chores jobs are async. Marbles, the one entity class that
+scales into the hundreds, get their own batched path instead:
+`GpuMarbleCuller` runs `batched_distance` → `compact_f32` once per 50 ms,
+applies the result a frame or more late (hide after 3 out-of-range results,
+show immediately), and skips transform sync and LOD work for hidden marbles.
+It activates at 64+ non-player marbles, or with `?gpuCull=1`. `?gpuCull=gpu`
+adopts the boot probe's device into chores (otherwise chores only get a
+device from `?webgpuParticles=1`), `?gpuCull=cpu` forces the CPU jobs and
+`?gpuCull=0` turns it off.
 
 ## Parity testing
 

@@ -60,6 +60,12 @@ Phase B subsystems (`PhysicsWorld`, `InputSystem`, `MarbleRegistry`, `AbilitySys
 - Domain compute (particle integrate, noise, marble physics) stays outside this module
 - See `docs/GPU_CHORES.md`
 
+**Ranked runs, ghosts & workshop** (`src/game/ranked/`, `server/`, `backend/storage/`)
+- A ranked run (`?ranked=1` or Settings → Cloud) steps a second world built by `buildRunWorld` — the same function `server/ghost-verifier.mjs` uses — through `RunSim.step`; game objects get read-only body proxies so only recorded input moves the marble
+- Runs upload an `m3i1:` input track to `POST /v1/marbles/runs`; the server replays it and only verified runs (with server-generated `m3g1:` ghosts) reach leaderboards
+- `?map=workshop:<id>` opens published maps; the editor publishes only with a verified solution; uploads go through a moderation queue
+- See `docs/architecture/ghost-racing.md` and `backend/README.md`
+
 **Zones & Initialization**
 - `zone-setup/` - Zone loading and setup
 - `zones/` - Individual zone implementations (50+ levels)
@@ -155,7 +161,7 @@ Output: `public/wasm/marble_physics.{js,wasm}`
 
 ### Adding a New Level
 
-1. Write `assets/maps/<id>.json` with `"schemaVersion": 2`, using the primitives `box`/`ramp`/`mover`/`spinner`/`trigger` (built by `src/zone-setup/primitives.ts`). Example: `assets/maps/quantum_core.json`.
+1. Write `assets/maps/<id>.json` with `"schemaVersion": 2`, using the primitives `box`/`ramp`/`mover`/`spinner`/`trigger` (built by `src/zone-setup/primitives.ts`) and the gameplay primitives `boost_pad`/`teleporter`/`magnet`/`rail` (lazy `src/zone-setup/gameplay-primitives.ts`). Example: `assets/maps/quantum_core.json`.
 2. Register it in `assets/manifest.json`, and list it in a chapter's `levels` in `src/levels/campaign.js`.
 3. Record a `solution` with `npm run level:lab -- assets/maps/<id>.json --waypoints '[[x,z],...]'`; `tests/levels/` replays it in `npm test`.
 4. Use a factory zone (`src/zones/<name>.js` + `FACTORY_ZONES` in `src/zone-setup/registry.js`, then `node scripts/sync-zone-handlers.cjs`) only when primitives can't express the geometry. It still ships via a JSON map.
@@ -224,6 +230,8 @@ Special abilities use internal cooldown tracking:
 ## Testing
 
 - Unit tests in `tests/` and the headless level completability harness in `tests/levels/` (both run by `npm test`); Playwright e2e in `tests/e2e/`
+- Backend: `python -m pytest backend/tests tests/test_marbles_api.py -q` (fake verifier; `MARBLES_TEST_REAL_VERIFIER=1` for the real one)
+- Ranked determinism (browser ↔ server): `BASE_URL=http://localhost:5173/marbles/ node --experimental-strip-types --no-warnings tests/e2e/ranked-run.mjs` with `npm run dev` running; `tests/e2e/workshop-fullstack.mjs` also needs the API (`API_URL`)
 - `npm run level:lab -- <map.json>` debugs one map headlessly (static checks, smoke, solution replay, autopilot)
 - Check browser console for physics logs and rendering errors
 
@@ -254,6 +262,7 @@ npm run test:determinism       # Main-thread vs worker Rapier state, hashed per 
 npm run test:e2e:determinism   # Same scenario in Chromium must match the Node digests (starts its own server)
 npm run test:wasm:parity       # WASM kernels vs JS fallbacks: fixed vectors + float32 ULP bound
 npm run check:materials        # Vendored Filament runtime + compiled materials match the pin
+node --experimental-strip-types --no-warnings server/ghost-verifier.mjs --self-test   # Run verifier smoke test
 
 # Review & Debug
 # Check console in browser for physics logs and rendering status
@@ -271,8 +280,12 @@ npm run check:materials        # Vendored Filament runtime + compiled materials 
 - The entry chunk sits at ~633 KB against the 645 KB budget (`scripts/bundle-budget.json`); Rapier builds into its own `rapier-*.js` chunk (4.33 MB, separate budget) because 0.21's WASM is twice the size of 0.13's. Typed-only class fields must be `declare foo: T` (otherwise ES2022 emits them as field initialisers, which grows the bundle and changes construction order).
 - Rapier is pinned exactly (`0.21.0`). Any solver change invalidates the recorded level `solution`s and the determinism digests (`tests/fixtures/physics-determinism.json`); re-record both when upgrading. `World.updateSceneQueries()` no longer exists: scene queries see new colliders only after a step. See `docs/architecture/physics-determinism.md`.
 - Do not build the WASM module with `-ffast-math`, and do not set a material parameter the `.mat` does not declare: Filament aborts instead of throwing (`docs/FILAMENT_MATERIALS.md`).
+- `npm run check:bundle` fails on main: the entry chunk is ~4979 KB (4985 KB with ranked runs) against the 2710 KB budget, since the Rapier 0.21 upgrade (`@dimforge/rapier3d-compat` embeds its WASM). Re-baseline it or move Rapier out of the entry chunk; meanwhile keep new code lazy (ranked runs, gameplay primitives, the editor and launch links all are). Typed-only class fields must be `declare foo: T` (otherwise ES2022 emits them as field initialisers, which grows the bundle and changes construction order).
+- `tests/test_marbles.js` fails on main: it asserts `assets/marbles/_bouncy-cap.json` has ≤ 5 entries, and the file lists 40.
+- Ranked runs turn abilities, power-ups and rivals off (they aren't part of the recorded input), and must run on the main-thread backend at 60 Hz. Browser ↔ server bit-equality is tested on Chromium/V8; another engine whose `Math.sin` differs while building level geometry gets a `world-mismatch` rejection rather than a wrong rank.
 - `backend/core/app_storage_manager.py` is the single copy of the legacy monolithic storage module (the byte-identical `backend/shared/hf/` duplicate was removed 2026-09-26; nothing imported either). The live API is `backend/storage/` (`uvicorn storage.main:app`).
 - The WebGPU boot probe (`src/webgpu/boot-probe.js`, run from `InitCore.init()` before Filament loads) is **not** a hard requirement: on failure Filament still boots on WebGL2, `window.webgpuProbe.ok === false`, `window.rendererFallbackReason` is set, and particles/gpu-chores run on the CPU. The probe requests a descriptor sized to the particle + chores working set, matches the WebGL `powerPreference`, and allows one device recovery after a loss. `?renderer=simple` is a dev/e2e-only flag. See `docs/WEBGPU_BOOT_PROBE.md` and `docs/RENDERER_FALLBACK.md`.
+- The main pass goes through `RenderBackend` (`render-pipeline.ts`; `FilamentWebGL2Backend` / `FilamentWebGPUBackend` in `rendering/render-backends.ts`). `?renderer=webgpu` is gated and **always falls back to WebGL2 today**, because the vendored Filament web build has no WebGPU backend. Context attributes, the WebGPU adapter preference and MSAA/TAA all come from one `ContextProfile` (`rendering/context-profile.js`), so don't set them anywhere else. `?stressMarbles=N` spawns ballast marbles and `GpuMarbleCuller` batches marble culling through gpu-chores. See `docs/RENDER_BACKENDS.md`.
 
 ## Resources
 
@@ -282,6 +295,7 @@ npm run check:materials        # Vendored Filament runtime + compiled materials 
 - **GPU Chores**: See `docs/GPU_CHORES.md`
 - **Physics determinism**: See `docs/architecture/physics-determinism.md`
 - **Filament runtime + materials**: See `docs/FILAMENT_MATERIALS.md`
+- **Render Backends**: See `docs/RENDER_BACKENDS.md`
 - **Asset Contributing**: See `docs/CONTRIBUTING.md`
 - **Game Design Analysis**: Historical snapshot — see `docs/GAME_ANALYSIS.md` (archived; 7-level era)
 

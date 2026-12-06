@@ -32,7 +32,7 @@ import { resetDesyncIndicator } from '../game/network/desync-indicator.ts';
  *     & Pick<EngineContext,
  *         | 'world' | 'Filament' | 'engine' | 'scene' | 'lightingBudget' | 'lightingSystem'
  *         | 'volumetricLights' | 'particleSystem' | 'effectPool' | 'levelEffectBudget' | 'cullingManager'
- *         | 'trackLodManager' | 'marbleLodManager'>
+ *         | 'trackLodManager' | 'marbleLodManager' | 'gpuMarbleCuller'>
  *     & Pick<PhysicsBackendHost, 'world' | 'physicsBackend' | 'multiplayerMode' | 'hostAuthorityMode'>
  *     & Pick<FrameState,
  *         | 'marbles' | 'playerMarble' | 'staticBodies' | 'staticEntities' | 'dynamicObjects' | 'checkpoints'
@@ -40,7 +40,7 @@ import { resetDesyncIndicator } from '../game/network/desync-indicator.ts';
  *         | 'rotatingPlatforms' | 'ghostEntity' | 'ghostMaterialInstance' | 'ghostLightEntity'
  *         | 'portalA' | 'portalB' | 'adrenaline' | 'nearMisses' | 'dynamicBodies'>
  *     & Pick<PhysicsWorldHost, 'staticBatchResources' | 'staticBatchStats' | '_staticBoxBatchGroups' | '_decorativeBatchGroups'>
- *     & Pick<FrameExtras, 'zoneScope'>
+ *     & Pick<FrameExtras, 'zoneScope' | 'rankedRun'>
  *     & Partial<MultiplayerContext>
  *     & TouchControlsContext
  *     & Pick<MarbleRegistry, 'resetPlayerAbilityState'>
@@ -63,6 +63,10 @@ export class InitCleanup {
 
     /** @returns {void} */
     clearLevel() {
+        // A ranked run hands the level objects their own bodies back (and frees
+        // its world) before anything below removes bodies from the game world.
+        this.game.rankedRun?.dispose()
+        this.game.rankedRun = null
         unloadLevelBehaviors(this.game);
         // Before marbles are removed: drops grapple/double-jump/charge state.
         this.game.resetPlayerAbilityState()
@@ -124,6 +128,7 @@ export class InitCleanup {
         }
         this.game.cullingManager?.reset()
         this.game.marbleLodManager?.reset()
+        this.game.gpuMarbleCuller?.reset()
         this.game.effectPool?.reset()
         this.game.levelEffectBudget?.reset()
         this.game.lightingBudget?.reset()

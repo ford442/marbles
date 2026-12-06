@@ -1,6 +1,10 @@
 /**
  * Level Format v2 primitives: the single typed builder for the data-driven
- * `box | ramp | mover | spinner | trigger` zone types.
+ * `box | ramp | mover | spinner | trigger` zone types and the gameplay
+ * primitives `boost_pad | teleporter | magnet | rail`. The last two drive the
+ * MarblePhysics kernels (`computeForceField`, `closestPointOnSegment` +
+ * `computeSpringForce`) every fixed step through a pinned `SimKernels` set,
+ * so ranked runs replay them bit for bit on the server.
  *
  * The module is split in two layers:
  *   - `compilePrimitive()` is pure: zone JSON → body poses, half-extents,
@@ -15,17 +19,21 @@
  * and converted with `quatFromYawPitchRoll` — never positional Euler args.
  */
 import type {
-    BoxZone, Color, MoverZone, RampZone, Rotation, SpinnerZone, TriggerZone,
+    BoostPadZone, BoxZone, Color, MagnetZone, MoverZone, RailZone, RampZone, Rotation, SpinnerZone, TeleporterZone,
+    TriggerZone,
 } from '../types/generated/map-schema.ts';
 import { quatFromYawPitchRoll, quatMultiply, quatRotateVec3, type Quat, type Vec3 } from '../math.ts';
 import { applyVelocityChange, type ImpulseBody } from '../game/systems/body-impulse.ts';
 import type { SimColliderSpec } from '../game/systems/physics-world.ts';
+import type { SimKernels } from '../wasm-bridge.js';
 
 export type Vec3Input = readonly [number, number, number] | { x: number; y: number; z: number };
 
 // Authored primitive shapes come from the map schema (one source of truth with
 // ajv validation and the editor); see src/types/map.ts.
-export type { BoxZone, RampZone, MoverZone, SpinnerZone, TriggerZone };
+export type {
+    BoxZone, RampZone, MoverZone, SpinnerZone, TriggerZone, BoostPadZone, TeleporterZone, MagnetZone, RailZone,
+};
 export type RGB = Color;
 export type RotationSpec = Rotation;
 export type MoverEase = NonNullable<MoverZone['ease']>;
@@ -33,13 +41,50 @@ export type TriggerAction = TriggerZone['do'];
 /** Surface fields shared by the solid primitives (box, ramp, mover, spinner). */
 type SurfaceFields = Pick<BoxZone, 'color' | 'material' | 'friction' | 'restitution'>;
 
-export type PrimitiveZone = BoxZone | RampZone | MoverZone | SpinnerZone | TriggerZone;
+export type PrimitiveZone =
+    | BoxZone | RampZone | MoverZone | SpinnerZone | TriggerZone
+    | BoostPadZone | TeleporterZone | MagnetZone | RailZone;
 
-export const PRIMITIVE_TYPES = ['box', 'ramp', 'mover', 'spinner', 'trigger'] as const;
+export const PRIMITIVE_TYPES = [
+    'box', 'ramp', 'mover', 'spinner', 'trigger', 'boost_pad', 'teleporter', 'magnet', 'rail',
+] as const;
 export type PrimitiveType = (typeof PRIMITIVE_TYPES)[number];
 
 export function isPrimitiveType(type: unknown): type is PrimitiveType {
     return typeof type === 'string' && (PRIMITIVE_TYPES as readonly string[]).includes(type);
+}
+
+/** The gameplay primitives, compiled and run by the lazy gameplay-primitives.ts chunk. */
+export const GAMEPLAY_PRIMITIVE_TYPES = ['boost_pad', 'teleporter', 'magnet', 'rail'] as const;
+export type GameplayPrimitiveZone = BoostPadZone | TeleporterZone | MagnetZone | RailZone;
+
+export function isGameplayPrimitiveType(type: unknown): type is GameplayPrimitiveZone['type'] {
+    return typeof type === 'string' && (GAMEPLAY_PRIMITIVE_TYPES as readonly string[]).includes(type);
+}
+
+/** What gameplay-primitives.ts registers (kept out of the entry chunk, like factory zones). */
+export interface GameplayPrimitives {
+    compile(zone: GameplayPrimitiveZone, offset: Vec3): CompiledPrimitive;
+    /** One fixed step of an effect on one marble. */
+    runEffect(fx: EffectEntry, marble: ScopeMarble, host: ZoneScopeHost, dt: number, time: number): void;
+}
+
+let gameplay: GameplayPrimitives | null = null;
+let gameplayLoading: Promise<void> | null = null;
+
+export function registerGameplayPrimitives(impl: GameplayPrimitives): void {
+    gameplay = impl;
+}
+
+/** Load the gameplay-primitive chunk (preloadZoneModules does this for a level that uses one). */
+export function loadGameplayPrimitives(): Promise<void> {
+    gameplayLoading ??= import('./gameplay-primitives.ts').then(() => undefined);
+    return gameplayLoading;
+}
+
+function requireGameplay(): GameplayPrimitives {
+    if (!gameplay) throw new Error('[primitives] gameplay primitives not loaded: await loadGameplayPrimitives() (preloadZoneModules does) first');
+    return gameplay;
 }
 
 /** Physical defaults per surface; render presets carry no friction. */
@@ -61,7 +106,7 @@ const DEFAULT_COLOR: RGB = [0.45, 0.45, 0.5];
 const DEFAULT_MOVER_COLOR: RGB = [0.9, 0.55, 0.15];
 const DEFAULT_SPINNER_COLOR: RGB = [0.85, 0.2, 0.35];
 const DEFAULT_RAMP_THICKNESS = 0.5;
-const TRIGGER_PAD_HEIGHT = 0.05;
+export const TRIGGER_PAD_HEIGHT = 0.05;
 const DEG = Math.PI / 180;
 
 export function toVec3(v: Vec3Input | undefined, fallback: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 {
@@ -79,23 +124,23 @@ export function rotationFromSpec(rot: RotationSpec | undefined): Quat {
     });
 }
 
-function halfOf(size: Vec3): Vec3 {
+export function halfOf(size: Vec3): Vec3 {
     return { x: size.x / 2, y: size.y / 2, z: size.z / 2 };
 }
 
-function add(a: Vec3, b: Vec3): Vec3 {
+export function add(a: Vec3, b: Vec3): Vec3 {
     return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
 }
 
-function sub(a: Vec3, b: Vec3): Vec3 {
+export function sub(a: Vec3, b: Vec3): Vec3 {
     return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
 }
 
-function lerp(a: Vec3, b: Vec3, t: number): Vec3 {
+export function lerp(a: Vec3, b: Vec3, t: number): Vec3 {
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
 }
 
-function length(v: Vec3): number {
+export function length(v: Vec3): number {
     return Math.hypot(v.x, v.y, v.z);
 }
 
@@ -113,12 +158,36 @@ export interface CompiledBody extends Pose {
     material: string | undefined;
 }
 
+/** An oriented box volume (trigger, pad, portal). */
+export type Volume = Pose & { halfExtents: Vec3 };
+
+/** A render-only piece of a primitive (pads, rail segments, a visual magnet core). */
+export interface CompiledVisual {
+    pose: Pose;
+    halfExtents: Vec3;
+    color: RGB;
+    material?: string | undefined;
+}
+
+/** Per-step behaviour `ZoneScope.tick` runs for the gameplay primitives. */
+export type EffectSpec =
+    | { kind: 'boost'; volume: Volume; dv: Vec3; cooldown: number }
+    | { kind: 'teleport'; a: Volume; b: Volume; twoWay: boolean; keepVelocity: boolean; exitVelocity: Vec3 }
+    | { kind: 'magnet'; pos: Vec3; strength: number; radius: number; falloff: number; minDist: number }
+    | {
+        kind: 'rail'; points: Vec3[]; radius: number; stiffness: number; damping: number;
+        speed: number; drive: number; reverse: boolean;
+    };
+
 export interface CompiledPrimitive {
     type: PrimitiveType;
+    /** The solid / anchor body (gameplay primitives: the volume or core the editor picks). */
     body: CompiledBody;
     /** Kinematic pose at simulated time `t` seconds (movers and spinners). */
     poseAt?: (t: number) => Pose;
     trigger?: { on: 'enter' | 'stay'; action: TriggerAction; padColor: RGB | undefined };
+    effect?: EffectSpec;
+    visuals?: CompiledVisual[];
 }
 
 function surface(zone: SurfaceFields, fallbackColor: RGB) {
@@ -289,6 +358,11 @@ export function compilePrimitive(zone: PrimitiveZone, offset: Vec3 = { x: 0, y: 
                 },
                 trigger: { on: zone.on ?? 'enter', action: zone.do ?? {}, padColor: zone.color },
             };
+        case 'boost_pad':
+        case 'teleporter':
+        case 'magnet':
+        case 'rail':
+            return requireGameplay().compile(zone, offset);
         default: {
             const unknown: never = zone;
             throw new Error(`[primitives] unknown primitive type ${(unknown as { type?: string }).type}`);
@@ -333,6 +407,13 @@ interface TriggerEntry {
     inside: WeakSet<object>;
 }
 
+/** A gameplay primitive's per-step behaviour plus its per-marble state. */
+export interface EffectEntry {
+    spec: EffectSpec;
+    /** boost: sim time of the marble's last boost; teleport: which ends it is inside. */
+    state: WeakMap<object, number | { inA: boolean; inB: boolean }>;
+}
+
 export interface ScopeMarble {
     rigidBody: ScopeBody;
     respawnPos?: Vec3;
@@ -353,6 +434,11 @@ export interface ZoneScopeHost {
         };
     } | null | undefined;
     marbles?: ScopeMarble[] | undefined;
+    /**
+     * Kernels for magnet / rail forces. A ranked run pins them (run-world.ts);
+     * otherwise the active MarblePhysics backend (`getSimKernels()`).
+     */
+    simKernels?: SimKernels | null | undefined;
 }
 
 /**
@@ -365,6 +451,7 @@ export class ZoneScope {
     materialInstances: unknown[] = [];
     animated: AnimatedEntry[] = [];
     triggers: TriggerEntry[] = [];
+    effects: EffectEntry[] = [];
 
     addBody<T>(body: T): T {
         this.bodies.push(body);
@@ -387,6 +474,10 @@ export class ZoneScope {
 
     addTrigger(volume: Pose & { halfExtents: Vec3 }, on: 'enter' | 'stay', action: TriggerAction): void {
         this.triggers.push({ volume, on, action, inside: new WeakSet() });
+    }
+
+    addEffect(spec: EffectSpec): void {
+        this.effects.push({ spec, state: new WeakMap() });
     }
 
     get size(): number {
@@ -414,21 +505,40 @@ export class ZoneScope {
             entry.body.setNextKinematicRotation(pose.rot);
             setTransform?.(entry, pose);
         }
-        if (this.triggers.length === 0 || !host.marbles) return;
-        for (const marble of host.marbles) {
-            const rb = marble.rigidBody;
-            if (!rb) continue;
-            const p = rb.translation();
-            for (const trig of this.triggers) {
-                const inside = pointInBody(trig.volume, p);
-                const wasInside = trig.inside.has(marble);
-                if (inside && !wasInside) trig.inside.add(marble);
-                else if (!inside && wasInside) trig.inside.delete(marble);
-                if (inside && (trig.on === 'stay' || !wasInside)) {
-                    runTriggerAction(marble, trig.action);
+        if (!host.marbles) return;
+        if (this.triggers.length > 0) {
+            for (const marble of host.marbles) {
+                const rb = marble.rigidBody;
+                if (!rb) continue;
+                const p = rb.translation();
+                for (const trig of this.triggers) {
+                    const inside = pointInBody(trig.volume, p);
+                    const wasInside = trig.inside.has(marble);
+                    if (inside && !wasInside) trig.inside.add(marble);
+                    else if (!inside && wasInside) trig.inside.delete(marble);
+                    if (inside && (trig.on === 'stay' || !wasInside)) {
+                        runTriggerAction(marble, trig.action);
+                    }
                 }
             }
         }
+        if (this.effects.length > 0) {
+            const gp = requireGameplay();
+            for (const fx of this.effects) {
+                for (const marble of host.marbles) {
+                    if (marble.rigidBody) gp.runEffect(fx, marble, host, dt, this.time);
+                }
+            }
+        }
+    }
+
+    /**
+     * Push the current kinematic poses to their entities without touching
+     * bodies or triggers: a ranked run advances the scope itself, once per
+     * fixed step, and the frame loop only redraws.
+     */
+    syncVisuals(setTransform: (entry: AnimatedEntry, pose: Pose) => void): void {
+        for (const entry of this.animated) setTransform(entry, entry.poseAt(this.time));
     }
 
     dispose(host: ZoneScopeHost): void {
@@ -446,6 +556,7 @@ export class ZoneScope {
         this.materialInstances = [];
         this.animated = [];
         this.triggers = [];
+        this.effects = [];
         this.time = 0;
     }
 }
@@ -491,6 +602,19 @@ export function buildPrimitive(host: PrimitiveBuildHost, zone: PrimitiveZone, of
     const { body } = compiled;
     const scope = host.zoneScope;
     const pw = host.physicsWorld;
+
+    if (compiled.effect) {
+        // Gameplay primitives: a per-step effect, render-only pieces and, for a
+        // solid magnet core, one static collider.
+        scope.addEffect(compiled.effect);
+        for (const v of compiled.visuals ?? []) renderEntity(host, v.pose, v.halfExtents, v.color, v.material);
+        if (body.kind === 'fixed') {
+            const collider: SimColliderSpec = { type: 'cuboid', halfExtents: body.halfExtents };
+            scope.addBody(pw._createSimBody('fixed', body.pos, body.rot, collider));
+            renderEntity(host, body, body.halfExtents, body.color, body.material);
+        }
+        return compiled;
+    }
 
     if (body.kind === 'sensor') {
         // Triggers are evaluated by ZoneScope.tick (works in worker mode too),

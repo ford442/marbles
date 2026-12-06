@@ -1,6 +1,6 @@
 import { audio } from '../audio.js';
 import { DEFAULT_SETTINGS } from './filament-loader.ts';
-import { DEFAULT_MSAA_SAMPLE_COUNT, getPostFxQualityFlags, getShadowQualityConfig } from '../rendering-defaults.js';
+import { getAntiAliasingProfile, getPostFxQualityFlags, getShadowQualityConfig } from '../rendering-defaults.js';
 import { getBloomQualityConfig, getSsaoQualityConfig, getVignetteConfig, getFogQualityConfig, getEnvironmentFogPreset } from '../rendering/post-fx-presets.js';
 import { applyDynamicResolution } from '../render-resolution.ts';
 import { applyMobileGraphicsDefaults, MOBILE_DEFAULTS_FLAG, resolveMobileInitQuality } from '../platform/mobile-presets.js';
@@ -276,7 +276,8 @@ export class InitSettings {
         // medium: TAA on, motion blur/SSR off
         // high/ultra: TAA on, motion blur/SSR on
         if (this.game.view) {
-            const { taaEnabled, heavyFxEnabled: tierHeavyFx } = getPostFxQualityFlags(quality)
+            const { heavyFxEnabled: tierHeavyFx } = getPostFxQualityFlags(quality)
+            const antiAliasing = getAntiAliasingProfile(quality)
             const heavyFxEnabled = tierHeavyFx && !runtime.heavyFxDisabled
 
             if (runtime.volumetricDisabled && this.game.volumetricLights) {
@@ -284,18 +285,13 @@ export class InitSettings {
             }
 
             try {
-                this.game.view.setMultiSampleAntiAliasingOptions({ enabled: !taaEnabled, sampleCount: DEFAULT_MSAA_SAMPLE_COUNT })
+                this.game.view.setMultiSampleAntiAliasingOptions(antiAliasing.msaa)
             } catch (e) {
                 console.warn('[SETTINGS] MSAA live update failed:', e)
             }
 
             try {
-                this.game.view.setTemporalAntiAliasingOptions({
-                    enabled: taaEnabled,
-                    filterWidth: 2.0,
-                    feedback: 0.85,
-                    jitterSpread: 0.75,
-                })
+                this.game.view.setTemporalAntiAliasingOptions(antiAliasing.taa)
             } catch (e) {
                 console.warn('[SETTINGS] TAA live update failed:', e)
             }

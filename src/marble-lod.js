@@ -392,6 +392,11 @@ export class MarbleLodManager {
                 stats.lod1 += 1;
                 continue;
             }
+            // Culled by GpuMarbleCuller: off screen, keep its mesh until it returns.
+            if (marble._gpuCulled) {
+                stats.lod2 += 1;
+                continue;
+            }
 
             const t = marble.rigidBody.translation();
             const dx = t.x - ref.x;

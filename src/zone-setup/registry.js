@@ -10,7 +10,9 @@
  *   single typed builder in primitives.ts.
  */
 import { createModelZone } from '../assets/gltf-track-loader.js';
-import { buildPrimitive, isPrimitiveType, PRIMITIVE_TYPES, toVec3 } from './primitives.ts';
+import {
+    buildPrimitive, isGameplayPrimitiveType, isPrimitiveType, loadGameplayPrimitives, PRIMITIVE_TYPES, toVec3,
+} from './primitives.ts';
 import { gamePrimitiveHost } from './primitive-host.js';
 
 /** @typedef {import('../types/geometry.ts').Vec3} Vec3 */
@@ -46,7 +48,7 @@ import { gamePrimitiveHost } from './primitive-host.js';
  */
 
 /** @typedef {(game: ZoneDispatchHost, zone: StampZoneInput, offset: Vec3) => void | Promise<void>} ZoneHandler */
-/** @typedef {(game: ZoneDispatchHost, zone: PrimitiveZoneDefinition) => void} PrimitiveZoneHandler */
+/** @typedef {(game: ZoneDispatchHost, zone: PrimitiveZoneDefinition) => void | Promise<void>} PrimitiveZoneHandler */
 /** @typedef {(game: import('../types/zone-host.ts').ZoneBuildHost, offset: Vec3) => void | Promise<void>} FactoryZoneBuilder */
 
 /**
@@ -203,7 +205,12 @@ const FACTORY_ZONE_HANDLERS = Object.fromEntries(
 const PRIMITIVE_ZONE_HANDLERS = Object.fromEntries(
     PRIMITIVE_TYPES.map((type) => [
         type,
-        /** @type {PrimitiveZoneHandler} */ ((game, zone) => { buildPrimitive(gamePrimitiveHost(game), zone); }),
+        /** @type {PrimitiveZoneHandler} */ (async (game, zone) => {
+            // The gameplay primitives live in a lazy chunk (already loaded when
+            // the level went through preloadZoneModules; the editor builds zone by zone).
+            if (isGameplayPrimitiveType(zone.type)) await loadGameplayPrimitives();
+            buildPrimitive(gamePrimitiveHost(game), zone);
+        }),
     ]),
 );
 
@@ -227,11 +234,13 @@ export const ZONE_TYPES = Object.keys(ZONE_HANDLERS).sort();
 export async function preloadZoneModules(zones) {
     /** @type {Set<string>} */
     const types = new Set();
+    let gameplay = false;
     for (const z of zones) {
         const t = z?.type;
         if (t && t in ZONE_LOADERS) types.add(t);
+        if (isGameplayPrimitiveType(t)) gameplay = true;
     }
-    await Promise.all([...types].map((t) => ZONE_LOADERS[t]?.()));
+    await Promise.all([...[...types].map((t) => ZONE_LOADERS[t]?.()), gameplay ? loadGameplayPrimitives() : undefined]);
 }
 
 /**
@@ -248,7 +257,7 @@ function isPrimitiveZone(zone) {
  */
 export async function dispatchZone(game, zone) {
     if (isPrimitiveZone(zone)) {
-        PRIMITIVE_ZONE_HANDLERS[zone.type]?.(game, zone);
+        await PRIMITIVE_ZONE_HANDLERS[zone.type]?.(game, zone);
         return;
     }
 

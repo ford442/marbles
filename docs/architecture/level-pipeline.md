@@ -50,6 +50,12 @@ All five are built by one typed builder, `src/zone-setup/primitives.ts`:
 | `mover` | `size`, `path`, `period` | Kinematic. Ping-pongs along the polyline `path` (or `loop: true` to cycle). `ease: sine` (default) or `linear`. `phase` is 0–1. |
 | `spinner` | `pos`, `size`, `axis`, `rpm` | Kinematic rotation about its own `x`/`y`/`z` axis. Optional `phaseDeg`. |
 | `trigger` | `pos`, `size`, `do` | No collider. `do: { boost: [dx,dy,dz] }` (a velocity change, mass-independent), `{ setVelocity: [...] }` or `{ respawn: true }`. `on`: `enter` (default) or `stay`. An optional `color` renders a thin pad. |
+| `boost_pad` | `pos` (top surface centre) | A speed pad: a marble over it gains `strength` m/s (default 10) along `dir` (local, default +Z, turned by `rot`), again every `cooldown` s (0.5) while it stays. `size` default [3, 0.1, 3]; catches marbles up to 1.2 m above it. |
+| `teleporter` | `pos`, `exit` | Paired portals (`size` default [2, 2, 2]): entering `pos` moves the marble to `exit`; `twoWay` makes the exit an entrance back. `keepVelocity` (default true) or `exitVelocity`. |
+| `magnet` | `pos`, `strength` | MarblePhysics `computeForceField`: an acceleration of `strength`/d^`falloff` m/s² toward the core (negative repels) within `radius` (default 8), `minDist` clamp. `solid: true` adds a collider for the core. |
+| `rail` | `path` (≥ 2 points) | Grind rail: within `radius` (1.2) the marble is held on the polyline by `closestPointOnSegment` + `computeSpringForce` (`stiffness`, `damping`) and, with `speed`, driven along it (`drive` m/s², `reverse`). Free at either end. |
+
+The four gameplay primitives (`boost_pad`, `teleporter`, `magnet`, `rail`) compile in `src/zone-setup/gameplay-primitives.ts`, a lazy chunk `preloadZoneModules` loads for a level that uses one. Their effects run per fixed step inside `ZoneScope.tick` and touch a marble only through `+ − × ÷ sqrt` and a pinned `SimKernels` set (WASM or the JS reference, recorded by ranked runs), so they replay bit for bit on the server.
 
 Surfaces take `material` (a preset such as `ice`, `neon_ice`, `rubber`, `metal`, `glass`), `friction` (0–2), `restitution` (0–1) and `color`. An explicit `friction`/`restitution` beats the preset.
 
@@ -143,4 +149,5 @@ When a JS zone is ported, delete its `src/zones/*.js` file, its `FACTORY_ZONES` 
 
 - [Campaign progression](campaign.md)
 - [Map editor](map-editor.md) — the palette has a "Primitives (v2)" group; placing one upgrades the map to v2
+- [Ranked runs and ghost racing](ghost-racing.md) — the run world reuses this harness (`buildHeadlessLevel`, `advanceSimStep`)
 - [Contributing: maps](../CONTRIBUTING.md#adding-a-zone-level-geometry)
