@@ -7,7 +7,7 @@
  *
  * Exposed via Embind so every function is callable from JavaScript as:
  *   const api = await MarblePhysicsModule();
- *   api.vec3Distance(ax, ay, az, bx, by, bz);
+ *   api.computeDopplerRate(...);
  *
  * Build with:
  *   cd wasm && ./build.sh
@@ -64,32 +64,7 @@ inline void storeVec3x4(float* ptr, v128_t x, v128_t y, v128_t z) {
 }
 #endif // __wasm_simd128__
 
-// ── Vector Math ───────────────────────────────────────────────────────────────
-
-/** Euclidean distance between two 3-D points. */
-float vec3Distance(float ax, float ay, float az,
-                   float bx, float by, float bz) {
-    const float dx = bx - ax, dy = by - ay, dz = bz - az;
-    return std::sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-/** Squared distance (cheaper when you only need to compare distances). */
-float vec3DistanceSq(float ax, float ay, float az,
-                     float bx, float by, float bz) {
-    const float dx = bx - ax, dy = by - ay, dz = bz - az;
-    return dx * dx + dy * dy + dz * dz;
-}
-
-/** Dot product of two 3-D vectors. */
-float vec3Dot(float ax, float ay, float az,
-              float bx, float by, float bz) {
-    return ax * bx + ay * by + az * bz;
-}
-
-/** Returns the length (magnitude) of a 3-D vector. */
-float vec3Length(float x, float y, float z) {
-    return std::sqrt(x * x + y * y + z * z);
-}
+// ── Audio ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
  * Doppler playback-rate multiplier for a moving audio source (marble) heard
@@ -114,161 +89,6 @@ float computeDopplerRate(float vx, float vy, float vz,
     const float radial = (vx * dx + vy * dy + vz * dz) / dist;
     const float rate = 1.0f + radial / speedOfSound;
     return std::clamp(rate, 1.0f - maxShift, 1.0f + maxShift);
-}
-
-/**
- * Normalizes (x, y, z) and returns {x, y, z} as a JS object.
- * Returns zero vector if the input has near-zero length.
- */
-emscripten::val vec3Normalize(float x, float y, float z) {
-    emscripten::val result = emscripten::val::object();
-    const float len = std::sqrt(x * x + y * y + z * z);
-    if (len < 1e-6f) {
-        result.set("x", 0.f);
-        result.set("y", 0.f);
-        result.set("z", 0.f);
-    } else {
-        result.set("x", x / len);
-        result.set("y", y / len);
-        result.set("z", z / len);
-    }
-    return result;
-}
-
-// ── Velocity Damping ──────────────────────────────────────────────────────────
-
-/** Shared scalar kernel used by both Embind and batch entry points. */
-inline void applyVelocityDampingVec(float vx, float vy, float vz,
-                                    float dampingFactor, float dt, float maxSpeed,
-                                    float& outX, float& outY, float& outZ) {
-    const float decay = 1.0f - std::clamp(dampingFactor * dt, 0.0f, 1.0f);
-    float nx = vx * decay;
-    float ny = vy * decay;
-    float nz = vz * decay;
-
-    if (maxSpeed > 0.0f) {
-        const float speed = std::sqrt(nx * nx + ny * ny + nz * nz);
-        if (speed > maxSpeed) {
-            const float s = maxSpeed / speed;
-            nx *= s; ny *= s; nz *= s;
-        }
-    }
-
-    outX = nx;
-    outY = ny;
-    outZ = nz;
-}
-
-/**
- * Applies exponential velocity damping and an optional speed cap per frame.
- *
- * @param vx/vy/vz     Current velocity vector.
- * @param dampingFactor Linear damping coefficient (0 = none, 1 = full stop).
- * @param dt            Frame delta-time in seconds.
- * @param maxSpeed      Clamp speed to this value (0 = unlimited).
- * @returns             Damped velocity {x, y, z}.
- */
-void applyVelocityDampingOut(uintptr_t outPtr,
-                             float vx, float vy, float vz,
-                             float dampingFactor, float dt, float maxSpeed) {
-    float* out = reinterpret_cast<float*>(outPtr);
-    applyVelocityDampingVec(vx, vy, vz, dampingFactor, dt, maxSpeed,
-                            out[0], out[1], out[2]);
-}
-
-emscripten::val applyVelocityDamping(float vx, float vy, float vz,
-                                     float dampingFactor, float dt,
-                                     float maxSpeed) {
-    emscripten::val result = emscripten::val::object();
-    float nx, ny, nz;
-    applyVelocityDampingVec(vx, vy, vz, dampingFactor, dt, maxSpeed, nx, ny, nz);
-    result.set("x", nx);
-    result.set("y", ny);
-    result.set("z", nz);
-    return result;
-}
-
-/** Scalar fallback: processes every entity one at a time. */
-inline void applyVelocityDampingBatchScalar(float* velocities, float* out, int count,
-                                            float dampingFactor, float dt, float maxSpeed,
-                                            int startIndex = 0) {
-    for (int i = startIndex; i < count; ++i) {
-        const int base = i * 3;
-        float nx, ny, nz;
-        applyVelocityDampingVec(velocities[base], velocities[base + 1], velocities[base + 2],
-                                dampingFactor, dt, maxSpeed, nx, ny, nz);
-        out[base]     = nx;
-        out[base + 1] = ny;
-        out[base + 2] = nz;
-    }
-}
-
-#ifdef __wasm_simd128__
-/**
- * SIMD kernel: processes 4 entities per iteration.
- *
- * Velocities are stored AoS (interleaved xyz per entity); 4 entities' worth
- * of x/y/z are deinterleaved into SoA lanes with `loadVec3x4` (3 vector loads
- * + shuffles, no scalar gather), the damping + speed-cap math runs fully
- * vectorized across those 4 lanes, and `storeVec3x4` re-interleaves the
- * result back to AoS. The remainder (count % 4) falls back to the scalar
- * kernel above.
- */
-inline void applyVelocityDampingBatchSimd(float* velocities, float* out, int count,
-                                          float dampingFactor, float dt, float maxSpeed) {
-    const float decayScalar = 1.0f - std::clamp(dampingFactor * dt, 0.0f, 1.0f);
-    const v128_t vDecay    = wasm_f32x4_splat(decayScalar);
-    const v128_t vMaxSpeed = wasm_f32x4_splat(maxSpeed);
-    const bool capSpeed    = maxSpeed > 0.0f;
-
-    const int simdCount = count - (count % 4);
-    int i = 0;
-    for (; i < simdCount; i += 4) {
-        const int base = i * 3;
-
-        v128_t vx, vy, vz;
-        loadVec3x4(velocities + base, vx, vy, vz);
-
-        v128_t nx = wasm_f32x4_mul(vx, vDecay);
-        v128_t ny = wasm_f32x4_mul(vy, vDecay);
-        v128_t nz = wasm_f32x4_mul(vz, vDecay);
-
-        if (capSpeed) {
-            const v128_t speedSq = wasm_f32x4_add(
-                wasm_f32x4_add(wasm_f32x4_mul(nx, nx), wasm_f32x4_mul(ny, ny)),
-                wasm_f32x4_mul(nz, nz));
-            const v128_t speed    = wasm_f32x4_sqrt(speedSq);
-            const v128_t overMask = wasm_f32x4_gt(speed, vMaxSpeed);
-            const v128_t scale    = wasm_f32x4_div(vMaxSpeed, speed);
-
-            nx = wasm_v128_bitselect(wasm_f32x4_mul(nx, scale), nx, overMask);
-            ny = wasm_v128_bitselect(wasm_f32x4_mul(ny, scale), ny, overMask);
-            nz = wasm_v128_bitselect(wasm_f32x4_mul(nz, scale), nz, overMask);
-        }
-
-        storeVec3x4(out + base, nx, ny, nz);
-    }
-
-    applyVelocityDampingBatchScalar(velocities, out, count, dampingFactor, dt, maxSpeed, i);
-}
-#endif // __wasm_simd128__
-
-/**
- * Batched velocity damping. Reads/writes xyz triplets in HEAPF32 buffers.
- * When in-place, pass the same pointer for velocitiesPtr and outPtr.
- */
-void applyVelocityDampingBatch(uintptr_t velocitiesPtr, uintptr_t outPtr, int count,
-                               float dampingFactor, float dt, float maxSpeed) {
-    if (count <= 0) return;
-
-    float* velocities = reinterpret_cast<float*>(velocitiesPtr);
-    float* out        = reinterpret_cast<float*>(outPtr);
-
-#ifdef __wasm_simd128__
-    applyVelocityDampingBatchSimd(velocities, out, count, dampingFactor, dt, maxSpeed);
-#else
-    applyVelocityDampingBatchScalar(velocities, out, count, dampingFactor, dt, maxSpeed);
-#endif
 }
 
 // ── Force Fields ──────────────────────────────────────────────────────────────
@@ -508,116 +328,6 @@ void computeSpringForceOut(uintptr_t outPtr,
                           out[0], out[1], out[2]);
 }
 
-/** Scalar fallback: processes every entity one at a time. */
-inline void computeSpringForcesBatchScalar(const float* positions, const float* anchors,
-                                           const float* velocities, const float* restLengths,
-                                           const float* stiffnesses, const float* dampings,
-                                           float* out, int count, int startIndex = 0) {
-    for (int i = startIndex; i < count; ++i) {
-        const int base = i * 3;
-        float fx, fy, fz;
-        computeSpringForceVec(
-            positions[base], positions[base + 1], positions[base + 2],
-            anchors[base], anchors[base + 1], anchors[base + 2],
-            restLengths[i], stiffnesses[i], dampings[i],
-            velocities[base], velocities[base + 1], velocities[base + 2],
-            fx, fy, fz);
-        out[base]     = fx;
-        out[base + 1] = fy;
-        out[base + 2] = fz;
-    }
-}
-
-#ifdef __wasm_simd128__
-/**
- * SIMD kernel: processes 4 springs per iteration (same AoS<->SoA approach as
- * the force-field kernel). Lanes with dist < 1e-6 are masked to zero, so the
- * inf/NaN produced by 1/dist in those lanes never reaches the output. The
- * remainder (count % 4) falls back to the scalar kernel above.
- */
-inline void computeSpringForcesBatchSimd(const float* positions, const float* anchors,
-                                         const float* velocities, const float* restLengths,
-                                         const float* stiffnesses, const float* dampings,
-                                         float* out, int count) {
-    const v128_t vEps  = wasm_f32x4_splat(1e-6f);
-    const v128_t vOne  = wasm_f32x4_splat(1.0f);
-    const v128_t vZero = wasm_f32x4_splat(0.0f);
-
-    const int simdCount = count - (count % 4);
-    int i = 0;
-    for (; i < simdCount; i += 4) {
-        const int base = i * 3;
-
-        v128_t px, py, pz, ax, ay, az, vx, vy, vz;
-        loadVec3x4(positions + base, px, py, pz);
-        loadVec3x4(anchors + base, ax, ay, az);
-        loadVec3x4(velocities + base, vx, vy, vz);
-        const v128_t rest  = wasm_v128_load(&restLengths[i]);
-        const v128_t stiff = wasm_v128_load(&stiffnesses[i]);
-        const v128_t damp  = wasm_v128_load(&dampings[i]);
-
-        const v128_t dx = wasm_f32x4_sub(ax, px);
-        const v128_t dy = wasm_f32x4_sub(ay, py);
-        const v128_t dz = wasm_f32x4_sub(az, pz);
-        const v128_t distSq = wasm_f32x4_add(
-            wasm_f32x4_add(wasm_f32x4_mul(dx, dx), wasm_f32x4_mul(dy, dy)),
-            wasm_f32x4_mul(dz, dz));
-        const v128_t dist    = wasm_f32x4_sqrt(distSq);
-        const v128_t invDist = wasm_f32x4_div(vOne, dist);
-
-        const v128_t nx = wasm_f32x4_mul(dx, invDist);
-        const v128_t ny = wasm_f32x4_mul(dy, invDist);
-        const v128_t nz = wasm_f32x4_mul(dz, invDist);
-
-        const v128_t extension    = wasm_f32x4_sub(dist, rest);
-        const v128_t velAlongAxis = wasm_f32x4_add(
-            wasm_f32x4_add(wasm_f32x4_mul(vx, nx), wasm_f32x4_mul(vy, ny)),
-            wasm_f32x4_mul(vz, nz));
-        const v128_t fMag = wasm_f32x4_sub(wasm_f32x4_mul(stiff, extension),
-                                           wasm_f32x4_mul(damp, velAlongAxis));
-
-        // `dist < 1e-6` as in the scalar kernel: a NaN distance is not
-        // zeroed, it propagates.
-        const v128_t zeroMask = wasm_f32x4_lt(dist, vEps);
-        storeVec3x4(out + base,
-                    wasm_v128_bitselect(vZero, wasm_f32x4_mul(nx, fMag), zeroMask),
-                    wasm_v128_bitselect(vZero, wasm_f32x4_mul(ny, fMag), zeroMask),
-                    wasm_v128_bitselect(vZero, wasm_f32x4_mul(nz, fMag), zeroMask));
-    }
-
-    computeSpringForcesBatchScalar(positions, anchors, velocities, restLengths,
-                                   stiffnesses, dampings, out, count, i);
-}
-#endif // __wasm_simd128__
-
-/**
- * Batched spring forces. Buffer layout (float32):
- *   positions[i*3+0..2], anchors[i*3+0..2], velocities[i*3+0..2],
- *   restLengths[i], stiffnesses[i], dampings[i], out[i*3+0..2]
- */
-void computeSpringForcesBatch(uintptr_t positionsPtr, uintptr_t anchorsPtr,
-                              uintptr_t velocitiesPtr, uintptr_t restLengthsPtr,
-                              uintptr_t stiffnessesPtr, uintptr_t dampingsPtr,
-                              uintptr_t outPtr, int count) {
-    if (count <= 0) return;
-
-    const float* positions   = reinterpret_cast<const float*>(positionsPtr);
-    const float* anchors     = reinterpret_cast<const float*>(anchorsPtr);
-    const float* velocities  = reinterpret_cast<const float*>(velocitiesPtr);
-    const float* restLengths = reinterpret_cast<const float*>(restLengthsPtr);
-    const float* stiffnesses = reinterpret_cast<const float*>(stiffnessesPtr);
-    const float* dampings    = reinterpret_cast<const float*>(dampingsPtr);
-    float* out               = reinterpret_cast<float*>(outPtr);
-
-#ifdef __wasm_simd128__
-    computeSpringForcesBatchSimd(positions, anchors, velocities, restLengths,
-                                 stiffnesses, dampings, out, count);
-#else
-    computeSpringForcesBatchScalar(positions, anchors, velocities, restLengths,
-                                   stiffnesses, dampings, out, count);
-#endif
-}
-
 /**
  * Hooke's-law spring between a marble and an anchor point, with velocity
  * damping along the spring axis.
@@ -639,41 +349,7 @@ emscripten::val computeSpringForce(float marbleX, float marbleY, float marbleZ,
     return result;
 }
 
-// ── Collision / Reflection ────────────────────────────────────────────────────
-
-/**
- * Reflects a velocity vector off a surface defined by its unit normal.
- * Uses the standard specular-reflection formula:
- *   v' = v - (1 + restitution) * (v · n) * n
- *
- * @param vx/vy/vz         Incoming velocity.
- * @param nx/ny/nz         Surface normal (should be unit length).
- * @param restitution      Coefficient of restitution (0 = inelastic, 1 = elastic).
- * @returns                Reflected velocity {x, y, z}.
- */
-void reflectVelocityOut(uintptr_t outPtr,
-                        float vx, float vy, float vz,
-                        float nx, float ny, float nz, float restitution) {
-    const float dot   = vx * nx + vy * ny + vz * nz;
-    const float scale = (1.0f + restitution) * dot;
-    float* out = reinterpret_cast<float*>(outPtr);
-    out[0] = vx - scale * nx;
-    out[1] = vy - scale * ny;
-    out[2] = vz - scale * nz;
-}
-
-emscripten::val reflectVelocity(float vx, float vy, float vz,
-                                 float nx, float ny, float nz,
-                                 float restitution) {
-    const float dot   = vx * nx + vy * ny + vz * nz;
-    const float scale = (1.0f + restitution) * dot;
-
-    emscripten::val result = emscripten::val::object();
-    result.set("x", vx - scale * nx);
-    result.set("y", vy - scale * ny);
-    result.set("z", vz - scale * nz);
-    return result;
-}
+// ── Segments ──────────────────────────────────────────────────────────────────
 
 inline void closestPointOnSegmentVec(float p0x, float p0y, float p0z,
                                    float p1x, float p1y, float p1z,
@@ -707,91 +383,6 @@ void closestPointOnSegmentOut(uintptr_t outPtr,
                              out[0], out[1], out[2]);
 }
 
-/** Scalar fallback: processes every entity one at a time. */
-inline void closestPointsOnSegmentBatchScalar(const float* p0, const float* p1,
-                                              const float* q, float* out, int count,
-                                              int startIndex = 0) {
-    for (int i = startIndex; i < count; ++i) {
-        const int base = i * 3;
-        float ox, oy, oz;
-        closestPointOnSegmentVec(
-            p0[base], p0[base + 1], p0[base + 2],
-            p1[base], p1[base + 1], p1[base + 2],
-            q[base], q[base + 1], q[base + 2],
-            ox, oy, oz);
-        out[base]     = ox;
-        out[base + 1] = oy;
-        out[base + 2] = oz;
-    }
-}
-
-#ifdef __wasm_simd128__
-/**
- * SIMD kernel: projects 4 query points per iteration. Degenerate segments
- * (lenSq < 1e-12) get t = 0 *before* the clamp, because the 0/0 NaN in those
- * lanes would otherwise propagate through f32x4 min/max. The remainder
- * (count % 4) falls back to the scalar kernel above.
- */
-inline void closestPointsOnSegmentBatchSimd(const float* p0, const float* p1,
-                                            const float* q, float* out, int count) {
-    const v128_t vEps  = wasm_f32x4_splat(1e-12f);
-    const v128_t vZero = wasm_f32x4_splat(0.0f);
-    const v128_t vOne  = wasm_f32x4_splat(1.0f);
-
-    const int simdCount = count - (count % 4);
-    int i = 0;
-    for (; i < simdCount; i += 4) {
-        const int base = i * 3;
-
-        v128_t ax, ay, az, bx, by, bz, qx, qy, qz;
-        loadVec3x4(p0 + base, ax, ay, az);
-        loadVec3x4(p1 + base, bx, by, bz);
-        loadVec3x4(q + base, qx, qy, qz);
-
-        const v128_t dx = wasm_f32x4_sub(bx, ax);
-        const v128_t dy = wasm_f32x4_sub(by, ay);
-        const v128_t dz = wasm_f32x4_sub(bz, az);
-        const v128_t lenSq = wasm_f32x4_add(
-            wasm_f32x4_add(wasm_f32x4_mul(dx, dx), wasm_f32x4_mul(dy, dy)),
-            wasm_f32x4_mul(dz, dz));
-        const v128_t proj = wasm_f32x4_add(
-            wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_sub(qx, ax), dx),
-                           wasm_f32x4_mul(wasm_f32x4_sub(qy, ay), dy)),
-            wasm_f32x4_mul(wasm_f32x4_sub(qz, az), dz));
-
-        // `lenSq < 1e-12` as in the scalar kernel, so a NaN length is not
-        // treated as degenerate and t (hence the result) is NaN.
-        const v128_t degenerateMask = wasm_f32x4_lt(lenSq, vEps);
-        v128_t t = wasm_v128_bitselect(vZero, wasm_f32x4_div(proj, lenSq), degenerateMask);
-        t = wasm_f32x4_min(wasm_f32x4_max(t, vZero), vOne);
-
-        storeVec3x4(out + base,
-                    wasm_f32x4_add(ax, wasm_f32x4_mul(t, dx)),
-                    wasm_f32x4_add(ay, wasm_f32x4_mul(t, dy)),
-                    wasm_f32x4_add(az, wasm_f32x4_mul(t, dz)));
-    }
-
-    closestPointsOnSegmentBatchScalar(p0, p1, q, out, count, i);
-}
-#endif // __wasm_simd128__
-
-/** Batched closest-point-on-segment. p0, p1, q, out each hold count*3 floats. */
-void closestPointsOnSegmentBatch(uintptr_t p0Ptr, uintptr_t p1Ptr,
-                               uintptr_t qPtr, uintptr_t outPtr, int count) {
-    if (count <= 0) return;
-
-    const float* p0 = reinterpret_cast<const float*>(p0Ptr);
-    const float* p1 = reinterpret_cast<const float*>(p1Ptr);
-    const float* q  = reinterpret_cast<const float*>(qPtr);
-    float* out      = reinterpret_cast<float*>(outPtr);
-
-#ifdef __wasm_simd128__
-    closestPointsOnSegmentBatchSimd(p0, p1, q, out, count);
-#else
-    closestPointsOnSegmentBatchScalar(p0, p1, q, out, count);
-#endif
-}
-
 emscripten::val closestPointOnSegment(float p0x, float p0y, float p0z,
                                        float p1x, float p1y, float p1z,
                                        float qx,  float qy,  float qz) {
@@ -807,27 +398,15 @@ emscripten::val closestPointOnSegment(float p0x, float p0y, float p0z,
 // ── Embind Registration ───────────────────────────────────────────────────────
 
 EMSCRIPTEN_BINDINGS(marble_physics) {
-    // Vector math
-    emscripten::function("vec3Distance",           &vec3Distance);
-    emscripten::function("vec3DistanceSq",         &vec3DistanceSq);
-    emscripten::function("vec3Dot",                &vec3Dot);
-    emscripten::function("vec3Length",             &vec3Length);
-    emscripten::function("vec3Normalize",          &vec3Normalize);
+    // Audio
     emscripten::function("computeDopplerRate",     &computeDopplerRate);
 
     // Physics helpers
-    emscripten::function("applyVelocityDamping",          &applyVelocityDamping);
-    emscripten::function("applyVelocityDampingOut",       &applyVelocityDampingOut);
-    emscripten::function("applyVelocityDampingBatch",     &applyVelocityDampingBatch);
     emscripten::function("computeForceField",             &computeForceField);
     emscripten::function("computeForceFieldOut",          &computeForceFieldOut);
     emscripten::function("computeForceFieldsBatch",       &computeForceFieldsBatch);
     emscripten::function("computeSpringForce",            &computeSpringForce);
     emscripten::function("computeSpringForceOut",         &computeSpringForceOut);
-    emscripten::function("computeSpringForcesBatch",      &computeSpringForcesBatch);
-    emscripten::function("reflectVelocity",               &reflectVelocity);
-    emscripten::function("reflectVelocityOut",            &reflectVelocityOut);
     emscripten::function("closestPointOnSegment",         &closestPointOnSegment);
     emscripten::function("closestPointOnSegmentOut",      &closestPointOnSegmentOut);
-    emscripten::function("closestPointsOnSegmentBatch",   &closestPointsOnSegmentBatch);
 }

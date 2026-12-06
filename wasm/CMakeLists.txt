@@ -44,13 +44,19 @@ if(EMSCRIPTEN)
         $<$<CONFIG:Release>:-O3 -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-exceptions>
     )
 
-    # Debug: -fsanitize=address catches OOB/UAF bugs in the batch kernels'
-    # raw pointer arithmetic; -Weverything is Clang-only (Emscripten uses
-    # upstream Clang) and surfaces UB that -O3 would otherwise silently
-    # paper over. CI only compiles it (see debug_build.yml); run it under
-    # Node with `./build.sh --debug`.
+    # Warnings: a curated set, errors in every config. -Weverything used to
+    # bury real warnings under -Wmissing-prototypes / -Wdocumentation noise.
     target_compile_options(marble_physics PRIVATE
-        $<$<CONFIG:Debug>:-O0 -g -fsanitize=address -Weverything -Wno-c++98-compat>
+        -Wall -Wextra -Wpedantic -Wshadow -Wdouble-promotion
+        -Wimplicit-fallthrough -Wnull-dereference -Wundef
+        -Werror
+    )
+
+    # Debug: -fsanitize=address catches OOB/UAF bugs in the batch kernels'
+    # raw pointer arithmetic. CI only compiles it; run it under Node with
+    # `./build.sh --debug`.
+    target_compile_options(marble_physics PRIVATE
+        $<$<CONFIG:Debug>:-O0 -g -fsanitize=address>
     )
 
     # ==================== LINK / EMSCRIPTEN OPTIONS ====================
@@ -79,10 +85,16 @@ if(EMSCRIPTEN)
         # the actual browser deployment target and keep the binary lean).
         -sENVIRONMENT=web,worker$<$<CONFIG:Debug>:,node>
 
-        # Memory — 32 MB initial gives good headroom without constant growth;
-        # the 64 MB cap stops a runaway batch from growing the heap unbounded.
+        # Memory — the module is instantiated on the main thread and again in
+        # the physics worker, so start small. The only heap users are the
+        # 12-byte scalar scratch and the force-field batch buffers (28 B per
+        # entity, used from WASM_HEAP_BATCH_MIN = 200 entities up), so 2 MB
+        # covers ~70k entities before growth. The 64 MB cap stops a runaway
+        # batch from growing the heap unbounded. Debug keeps 32 MB: ASan's
+        # shadow memory alone needs ~14 MB at link time.
         -sALLOW_MEMORY_GROWTH=1
-        -sINITIAL_MEMORY=33554432
+        $<$<CONFIG:Release>:-sINITIAL_MEMORY=2097152>
+        $<$<CONFIG:Debug>:-sINITIAL_MEMORY=33554432>
         -sMAXIMUM_MEMORY=67108864
         # emmalloc: ~4.7 KB smaller .wasm than dlmalloc. The bridge only
         # mallocs when a batch outgrows its buffers, so allocator speed is moot.
@@ -95,7 +107,9 @@ if(EMSCRIPTEN)
         -sWASM_BIGINT=1
         -sALLOW_TABLE_GROWTH=1
         -sEXPORTED_FUNCTIONS=['_malloc','_free']
-        -sEXPORTED_RUNTIME_METHODS=['HEAPF32']
+        # HEAPF32 is not listed in EXPORTED_RUNTIME_METHODS: 3.1.50 rejects it
+        # there ("invalid item") and already assigns Module.HEAPF32 itself;
+        # scripts/check-wasm-artifacts.mjs asserts the glue still does.
 
         # Release performance & size wins
         $<$<CONFIG:Release>:-O3 -sDISABLE_EXCEPTION_CATCHING=1 -sASSERTIONS=0 --closure 1>

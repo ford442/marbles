@@ -126,12 +126,9 @@ WASM binary is built.
 
 | Function | Description |
 |---|---|
-| `vec3Distance` / `vec3DistanceSq` | 3-D distance helpers |
-| `vec3Dot` / `vec3Length` / `vec3Normalize` | Vector math |
-| `applyVelocityDamping` | Frame-rate–independent damping + speed cap |
+| `computeDopplerRate` | Doppler playback rate for rolling sounds |
 | `computeForceField` | Inverse-power-law attraction / repulsion |
 | `computeSpringForce` | Hooke's-law spring with damping |
-| `reflectVelocity` | Specular velocity reflection off a surface |
 | `closestPointOnSegment` | Nearest point on a segment (grapple / rails) |
 
 **Usage:**

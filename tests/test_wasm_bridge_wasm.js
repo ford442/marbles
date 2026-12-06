@@ -121,50 +121,6 @@ async function main() {
     }
     test('computeForceFieldsBatch WASM vs JS', batchOk, true);
 
-    const springPositions = new Float32Array([0, 0, 0, 8, 0, 0]);
-    const springAnchors = new Float32Array([10, 0, 0, 10, 0, 0]);
-    const springVel = new Float32Array([0, 0, 0, 0, 0, 0]);
-    const springRest = new Float32Array([5, 5]);
-    const springStiff = new Float32Array([1, 1]);
-    const springDamp = new Float32Array([0, 0]);
-    const springWasmOut = new Float32Array(6);
-    const springJsOut = new Float32Array(6);
-
-    runner.computeSpringForcesBatch(
-        springPositions, springAnchors, springVel,
-        springRest, springStiff, springDamp, springWasmOut, 2
-    );
-    jsFallback.computeSpringForcesBatch(
-        springPositions, springAnchors, springVel,
-        springRest, springStiff, springDamp, springJsOut, 2
-    );
-
-    let springBatchOk = true;
-    for (let i = 0; i < springWasmOut.length; i++) {
-        if (Math.abs(springWasmOut[i] - springJsOut[i]) > 1e-3) {
-            springBatchOk = false;
-            break;
-        }
-    }
-    test('computeSpringForcesBatch WASM vs JS', springBatchOk, true);
-
-    const p0 = new Float32Array([0, 0, 0, 0, 0, 0]);
-    const p1 = new Float32Array([10, 0, 0, 10, 0, 0]);
-    const q = new Float32Array([4, 3, 0, -5, 0, 0]);
-    const segWasmOut = new Float32Array(6);
-    const segJsOut = new Float32Array(6);
-    runner.closestPointsOnSegmentBatch(p0, p1, q, segWasmOut, 2);
-    jsFallback.closestPointsOnSegmentBatch(p0, p1, q, segJsOut, 2);
-
-    let segBatchOk = true;
-    for (let i = 0; i < segWasmOut.length; i++) {
-        if (Math.abs(segWasmOut[i] - segJsOut[i]) > 1e-3) {
-            segBatchOk = false;
-            break;
-        }
-    }
-    test('closestPointsOnSegmentBatch WASM vs JS', segBatchOk, true);
-
     console.log('\nSIMD-width batch kernels (non-multiple-of-4 counts, edge cases)');
 
     // 13 entities: exercises three full SIMD groups of 4 plus a scalar
@@ -237,138 +193,14 @@ async function main() {
         test('computeForceFieldsBatch WASM vs JS (13 entities, repel falloffExp=0)', rpOk, true);
     }
 
-    // 13 entities again for velocity damping, mixing speeds above/below the
-    // cap so both the vectorized branch and its bitselect blend are hit.
-    {
-        const vdCount = 13;
-        const velocities = new Float32Array(vdCount * 3);
-        for (let i = 0; i < vdCount; i++) {
-            const base = i * 3;
-            const speedScale = i % 2 === 0 ? 20 : 2; // alternately over/under the cap
-            velocities[base] = Math.sin(i) * speedScale;
-            velocities[base + 1] = Math.cos(i) * speedScale;
-            velocities[base + 2] = (i % 3 - 1) * speedScale;
-        }
-
-        const vdWasmOut = new Float32Array(vdCount * 3);
-        const vdJsOut = new Float32Array(vdCount * 3);
-        runner.applyVelocityDampingBatch(velocities, vdWasmOut, vdCount, 0.8, 1 / 60, 8);
-        jsFallback.applyVelocityDampingBatch(velocities, vdJsOut, vdCount, 0.8, 1 / 60, 8);
-
-        let vdOk = true;
-        for (let i = 0; i < vdWasmOut.length; i++) {
-            if (Math.abs(vdWasmOut[i] - vdJsOut[i]) > 1e-3) { vdOk = false; break; }
-        }
-        test('applyVelocityDampingBatch WASM vs JS (13 entities, speed cap)', vdOk, true);
-
-        // maxSpeed = 0 means "uncapped" — must skip the cap branch entirely.
-        const vdUncappedWasmOut = new Float32Array(vdCount * 3);
-        const vdUncappedJsOut = new Float32Array(vdCount * 3);
-        runner.applyVelocityDampingBatch(velocities, vdUncappedWasmOut, vdCount, 0.8, 1 / 60, 0);
-        jsFallback.applyVelocityDampingBatch(velocities, vdUncappedJsOut, vdCount, 0.8, 1 / 60, 0);
-
-        let vdUncappedOk = true;
-        for (let i = 0; i < vdUncappedWasmOut.length; i++) {
-            if (Math.abs(vdUncappedWasmOut[i] - vdUncappedJsOut[i]) > 1e-3) { vdUncappedOk = false; break; }
-        }
-        test('applyVelocityDampingBatch WASM vs JS (13 entities, uncapped)', vdUncappedOk, true);
-    }
-
-    // 13 springs: 3 SIMD groups + 1 scalar remainder. Covers coincident
-    // marble/anchor (dist == 0 -> zero, not NaN), compressed (dist < rest),
-    // extended, and velocity both along and across the spring axis.
-    {
-        const spCount = 13;
-        const positions = new Float32Array(spCount * 3);
-        const anchors = new Float32Array(spCount * 3);
-        const velocities = new Float32Array(spCount * 3);
-        const restLengths = new Float32Array(spCount);
-        const stiffnesses = new Float32Array(spCount);
-        const dampings = new Float32Array(spCount);
-        for (let i = 0; i < spCount; i++) {
-            const base = i * 3;
-            positions[base] = Math.cos(i) * 4;
-            positions[base + 1] = (i % 3) * 0.5;
-            positions[base + 2] = Math.sin(i) * 4;
-            if (i === 0 || i === 12) {
-                // anchor coincides with marble (i === 12 is the scalar remainder)
-                anchors[base] = positions[base];
-                anchors[base + 1] = positions[base + 1];
-                anchors[base + 2] = positions[base + 2];
-            } else {
-                anchors[base] = positions[base] + 1 + i * 0.7;
-                anchors[base + 1] = positions[base + 1] + (i % 2 ? 2 : -1);
-                anchors[base + 2] = positions[base + 2] - i * 0.3;
-            }
-            velocities[base] = (i % 4 - 1.5) * 3;
-            velocities[base + 1] = i % 2 ? 4 : -2;
-            velocities[base + 2] = Math.cos(i * 1.3) * 5;
-            restLengths[i] = i % 3 === 0 ? 20 : 2 + i * 0.25; // every 3rd compressed
-            stiffnesses[i] = 15 + i;
-            dampings[i] = i % 2 ? 2 : 5;
-        }
-
-        const spWasmOut = new Float32Array(spCount * 3);
-        const spJsOut = new Float32Array(spCount * 3);
-        runner.computeSpringForcesBatch(positions, anchors, velocities,
-            restLengths, stiffnesses, dampings, spWasmOut, spCount);
-        jsFallback.computeSpringForcesBatch(positions, anchors, velocities,
-            restLengths, stiffnesses, dampings, spJsOut, spCount);
-
-        let spOk = true;
-        for (let i = 0; i < spWasmOut.length; i++) {
-            const a = spWasmOut[i], b = spJsOut[i];
-            if (Number.isNaN(a) || Math.abs(a - b) > 1e-3) { spOk = false; break; }
-        }
-        test('computeSpringForcesBatch WASM vs JS (13 entities, edge cases)', spOk, true);
-    }
-
-    // 13 segment projections: zero-length segments (0/0 must not leak NaN
-    // through the clamp), t < 0, t > 1 and interior t, with per-entity p0/p1.
-    {
-        const sgCount = 13;
-        const p0 = new Float32Array(sgCount * 3);
-        const p1 = new Float32Array(sgCount * 3);
-        const q = new Float32Array(sgCount * 3);
-        for (let i = 0; i < sgCount; i++) {
-            const base = i * 3;
-            p0[base] = i * 0.5;
-            p0[base + 1] = -i * 0.25;
-            p0[base + 2] = 1 + (i % 3);
-            if (i === 1 || i === 12) {
-                // degenerate segment (i === 12 is the scalar remainder)
-                p1[base] = p0[base]; p1[base + 1] = p0[base + 1]; p1[base + 2] = p0[base + 2];
-            } else {
-                p1[base] = p0[base] + 6 + i;
-                p1[base + 1] = p0[base + 1] + (i % 2 ? 3 : -2);
-                p1[base + 2] = p0[base + 2] + i * 0.4;
-            }
-            const along = [-0.5, 0.3, 0.7, 1.6][i % 4]; // before / inside / inside / past
-            q[base] = p0[base] + (p1[base] - p0[base]) * along + 1.5;
-            q[base + 1] = p0[base + 1] + (p1[base + 1] - p0[base + 1]) * along - 2;
-            q[base + 2] = p0[base + 2] + (p1[base + 2] - p0[base + 2]) * along + 0.5;
-        }
-
-        const sgWasmOut = new Float32Array(sgCount * 3);
-        const sgJsOut = new Float32Array(sgCount * 3);
-        runner.closestPointsOnSegmentBatch(p0, p1, q, sgWasmOut, sgCount);
-        jsFallback.closestPointsOnSegmentBatch(p0, p1, q, sgJsOut, sgCount);
-
-        let sgOk = true;
-        for (let i = 0; i < sgWasmOut.length; i++) {
-            const a = sgWasmOut[i], b = sgJsOut[i];
-            if (Number.isNaN(a) || Math.abs(a - b) > 1e-3) { sgOk = false; break; }
-        }
-        test('closestPointsOnSegmentBatch WASM vs JS (13 entities, edge cases)', sgOk, true);
-    }
-
     console.log('\nMemory growth');
 
-    // 400k entities ≈ 40 MB of runner buffers: forces the heap past its 32 MB
-    // INITIAL_MEMORY (but under the 64 MB cap), which detaches every view over
-    // the old buffer. The runner must re-derive HEAPF32 and its scalar view.
+    // 1.4M entities × 28 B ≈ 39 MB of runner buffers: forces the heap past
+    // INITIAL_MEMORY (2 MB Release, 32 MB Debug) but under the 64 MB cap,
+    // which detaches every view over the old buffer. The runner must re-derive
+    // HEAPF32 and its scalar view.
     {
-        const bigCount = 400_000;
+        const bigCount = 1_400_000;
         const bufferBefore = instance.HEAPF32.buffer;
         const positions = new Float32Array(bigCount * 3);
         const strengths = new Float32Array(bigCount).fill(20);

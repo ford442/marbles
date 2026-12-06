@@ -21,11 +21,21 @@ The repo mixes JavaScript mixins, strict TypeScript config (unused on game JS), 
 | Shaders (main game) | **Filament materials** | `public/*.filmat`, `material-system.ts`. |
 | WGSL / compute | **Opt-in, JS** | `src/webgpu/` (boot probe, particle backend) and `src/gpu-chores/`; GPU types come from the `@webgpu/types` devDependency. Filament still renders on WebGL2. |
 
+## Boundary rule
+
+- **TypeScript** for game logic and orchestration — the default.
+- **C++/WASM** only for batched numeric work, with a benchmark showing it beats TS.
+- **WGSL** for massively parallel visual work (particles, gpu-chores).
+
+Every C++ kernel needs **a real caller in `src/` and a benchmark** (`tests/benchmark_wasm_batch_simd.mjs` or `scripts/benchmark-wasm-bridge.mjs`). A kernel without a caller is deleted together with its JS fallback, type and tests (December 2026: the `vec3*` helpers, `applyVelocityDamping*`, `reflectVelocity`, `computeSpringForcesBatch` and `closestPointsOnSegmentBatch` went this way). Scalar vector math that crosses Embind once per call (a distance check, a dot product) is written inline in TS: the boundary costs more than the work.
+
+Kernels on the ranked-run path keep `-ffp-contract=off`, no `-ffast-math`, and the ULP parity test (`npm run test:wasm:parity`).
+
 ## When to use C++
 
 **Use C++ WASM when all of the following hold:**
 
-1. **Hot path** — called every frame for many entities (e.g. force fields, damping batches).
+1. **Hot path** — called every frame for many entities (e.g. force-field batches).
 2. **Numeric kernel** — pure float math, no DOM, no Filament/Rapier API calls.
 3. **Measurable cost** — scalar JS or Embind `{x,y,z}` allocations show up in profiling.
 4. **JS fallback required** — every export has an identical implementation in `wasm-bridge.js` + `tests/test_wasm_bridge.js`.
