@@ -148,7 +148,7 @@ assetsInclude: ['**/*.wasm', '**/*.filmat', '**/*.glb', '**/*.gltf', '**/*.wgsl'
       output: {
         // Keep Rapier's browser glue separate from the entry chunk.
         manualChunks(id) {
-          if (id.includes('/node_modules/@dimforge/rapier3d/')) return 'rapier-browser';
+          if (id.includes('/node_modules/@dimforge/rapier3d/') || id.endsWith('/src/game/rapier-browser.js')) return 'rapier-browser';
           return undefined;
         },
       },
