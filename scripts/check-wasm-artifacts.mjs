@@ -10,7 +10,7 @@
  * build cannot leave stale binaries in the tree.
  */
 
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -47,6 +47,14 @@ if (cppTime > wasmTime + 1) {
     console.error(`  source : ${cppPath} (${new Date(cppTime).toISOString()})`);
     console.error(`  wasm   : ${wasmPath} (${new Date(wasmTime).toISOString()})`);
     console.error('  Run: npm run build:wasm');
+    process.exit(1);
+}
+
+// WasmBatchRunner reads Module.HEAPF32. It is not in EXPORTED_RUNTIME_METHODS
+// (Emscripten 3.1.50 rejects it there) because the glue assigns it itself;
+// fail loudly if a toolchain bump stops doing that.
+if (!/\.HEAPF32\s*=/.test(readFileSync(jsPath, 'utf8'))) {
+    console.error('[check:wasm] marble_physics.js no longer assigns Module.HEAPF32 — wasm-bridge.js batch path would break.');
     process.exit(1);
 }
 

@@ -1,13 +1,11 @@
 // @ts-check
 /**
- * gpu-chores — CPU (WASM/JS) job implementations.
+ * gpu-chores — CPU (JS) job implementations.
  *
  * These are the goldens: the WebGPU kernels in `webgpu-jobs.js` must produce
  * bit-comparable results for `compact` and index-order-stable results for
  * `reduce`. CI runs without a GPU, so these are also what the unit tests pin.
  */
-
-import { getMarblePhysics, isWasmActive } from '../wasm-bridge.js';
 
 /** @typedef {'sum' | 'min' | 'max'} ReduceOp */
 
@@ -128,8 +126,8 @@ export function prefixSumU32Cpu(values, options = {}) {
 /**
  * Distance from one origin to a packed xyz point list.
  *
- * Routes through the MarblePhysics WASM bridge when the native module is live;
- * the bridge's JS fallback is the same arithmetic, so results do not drift.
+ * Plain JS on purpose: a per-point WASM call costs more at the Embind
+ * boundary than the six flops it would do.
  *
  * @param {Float32Array | readonly number[]} points Packed xyz triples.
  * @param {ArrayLike<number>} origin
@@ -143,17 +141,6 @@ export function batchedDistanceCpu(points, origin, options = {}) {
     const ox = origin[0] || 0;
     const oy = origin[1] || 0;
     const oz = origin[2] || 0;
-
-    if (isWasmActive()) {
-        const physics = getMarblePhysics();
-        const fn = squared ? physics.vec3DistanceSq : physics.vec3Distance;
-        // n = floor(points.length / 3), so b + 2 < points.length below.
-        for (let i = 0; i < n; i++) {
-            const b = i * 3;
-            out[i] = fn(ox, oy, oz, points[b] ?? 0, points[b + 1] ?? 0, points[b + 2] ?? 0);
-        }
-        return out;
-    }
 
     for (let i = 0; i < n; i++) {
         const b = i * 3;

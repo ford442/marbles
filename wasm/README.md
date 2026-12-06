@@ -32,13 +32,14 @@ stale artefacts.
 
 | Function | Description |
 |---|---|
-| `vec3Distance` / `vec3DistanceSq` | Euclidean distance helpers |
-| `vec3Dot` / `vec3Length` / `vec3Normalize` | Vector math |
-| `applyVelocityDamping` / `*Out` / `Batch` | Frame-rate–independent damping + speed cap (Batch is SIMD128-vectorized) |
+| `computeDopplerRate` | Doppler playback-rate multiplier for rolling sounds |
 | `computeForceField` / `*Out` / `Batch` | Inverse-power-law attraction / repulsion (Batch is SIMD128-vectorized) |
-| `computeSpringForce` / `*Out` / `Batch` | Hooke's-law spring with velocity damping (Batch is SIMD128-vectorized) |
-| `reflectVelocity` / `*Out` | Specular velocity reflection |
-| `closestPointOnSegment` / `*Out` / `Batch` | Nearest point on a segment (grapple / rails) (Batch is SIMD128-vectorized) |
+| `computeSpringForce` / `*Out` | Hooke's-law spring with velocity damping (grapple) |
+| `closestPointOnSegment` / `*Out` | Nearest point on a segment (rails) |
+
+Every kernel has a caller in `src/` and a benchmark; uncalled kernels are
+deleted rather than kept "for later" (see the boundary rule in
+`docs/architecture/language-strategy.md`).
 
 Prefer `*Out` and batch APIs from game code — they avoid Embind object allocation
 and cross the JS/WASM boundary with `HEAPF32` copies only when
@@ -87,7 +88,7 @@ Output files are written to `public/wasm/`:
 - `marble_physics.js`   — Emscripten-generated JS glue code
 - `marble_physics.wasm` — Compiled WebAssembly binary
 
-`./build.sh --debug` builds with `-O0 -g -fsanitize=address -Weverything` into
+`./build.sh --debug` builds with `-O0 -g -fsanitize=address` into
 `wasm/build-debug/` instead (not copied to `public/wasm/`) so a Release build
 is never accidentally shipped with sanitizer instrumentation. Unlike the
 Release build it also allows the `node` environment (`-sENVIRONMENT` includes
@@ -135,7 +136,7 @@ node tests/benchmark_wasm_batch_simd.mjs
 node tests/benchmark_wasm_batch_simd.mjs --baseline-dir /path/to/old/public/wasm
 # ...and fail unless named kernels improve >= 20%:
 node tests/benchmark_wasm_batch_simd.mjs --baseline-dir /path/to/old/public/wasm \
-    --require computeSpringForcesBatch,closestPointsOnSegmentBatch
+    --require computeForceFieldsBatch
 ```
 
 ## Adding New Functions
@@ -162,7 +163,10 @@ See `wasm/CMakeLists.txt`:
 - `-msimd128` and `-mnontrapping-fptoint` on **both** compile and link lines
   (target features must reach any link-time codegen)
 - `-sMODULARIZE=1` + `EXPORT_NAME=MarblePhysicsModule`
-- `INITIAL_MEMORY=32MB`, `ALLOW_MEMORY_GROWTH=1`, `MAXIMUM_MEMORY=64MB`.
+- `INITIAL_MEMORY=2MB` (Debug: 32MB, ASan shadow memory needs it),
+  `ALLOW_MEMORY_GROWTH=1`, `MAXIMUM_MEMORY=64MB`. The module is instantiated
+  on the main thread and in the physics worker, and its only heap users are a
+  12-byte scalar scratch and the force-field batch buffers (28 B/entity).
   `WasmBatchRunner` re-derives its `HEAPF32` views when growth swaps the
   buffer (covered by the memory-growth parity test).
 - `-sMALLOC=emmalloc` (~4.7 KB smaller `.wasm` than dlmalloc; the bridge only
@@ -183,7 +187,13 @@ See `wasm/CMakeLists.txt`:
 Debug builds (`./build.sh --debug`) instead use `-O0 -g -fsanitize=address
 -sASSERTIONS=2` with no `--closure`, and permit the `node` environment — see
 "Building" above. CI compiles the Debug target as a smoke check (not run, and
-warn-only: `-Weverything` is not clean for raw HEAP pointer code).
+with the same curated warning set as Release).
+
+Warnings: `-Wall -Wextra -Wpedantic -Wshadow -Wdouble-promotion
+-Wimplicit-fallthrough -Wnull-dereference -Wundef -Werror` in every config.
+`HEAPF32` is not in `EXPORTED_RUNTIME_METHODS` (3.1.50 rejects it as an
+invalid item); the glue assigns `Module.HEAPF32` itself, and
+`npm run check:wasm` fails if it ever stops.
 
 The Release build is byte-reproducible with Emscripten 3.1.50 (independent of
 checkout path), so CI runs `git diff --exit-code public/wasm/` after
@@ -194,17 +204,12 @@ checkout path), so CI runs `git diff --exit-code public/wasm/` after
 - Loaded asynchronously via dynamic `import()`. JS fallbacks run until WASM is ready.
 - No `SharedArrayBuffer` required for this module (unlike the Rapier physics worker).
 - Do not move Rapier body iteration or Filament transforms into C++ — numeric kernels only.
-- All four batch kernels (`computeForceFieldsBatch`,
-  `applyVelocityDampingBatch`, `computeSpringForcesBatch`,
-  `closestPointsOnSegmentBatch`) vectorize 4 entities at a time with WASM SIMD128 (`#ifdef __wasm_simd128__`, scalar fallback
+- The batch kernel (`computeForceFieldsBatch`) vectorizes 4 entities at a time with WASM SIMD128 (`#ifdef __wasm_simd128__`, scalar fallback
   otherwise). Positions/velocities are stored AoS (interleaved xyz per
   entity); since WASM SIMD128 has no strided-gather instruction, `loadVec3x4`/
   `storeVec3x4` deinterleave/reinterleave 4 vec3s (12 contiguous floats = 3
   `v128` words) via shuffles rather than gathering lane-by-lane. `std::pow`
   has no SIMD128 intrinsic for a runtime-variable exponent, so
   `computeForceFieldsBatch`'s falloff term is computed per-lane and folded
-  back into the otherwise fully-vectorized pipeline. Lanes that would divide
-  by ~0 (coincident spring endpoints, zero-length segments) are masked with
-  `wasm_v128_bitselect` — for segments, *before* the `[0,1]` clamp, since NaN
-  propagates through `f32x4` min/max. A non-multiple-of-4 remainder always
+  back into the otherwise fully-vectorized pipeline. A non-multiple-of-4 remainder always
   falls back to the scalar kernel.

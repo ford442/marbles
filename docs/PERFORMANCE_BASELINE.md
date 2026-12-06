@@ -302,3 +302,14 @@ Rapier's WASM grew from 1.5 MB (0.13.1) to 3.1 MB (0.21.0, which added soft bodi
 | `physics-worker-*.js` | about 2,100 KB | 4,354 KB | 1,659 KB |
 
 `rapier3d-compat` alone is 2,070 KB / 763 KB gzip at 0.13.1 and 4,340 KB / 1,653 KB gzip at 0.21.0, so a first visit downloads about 0.9 MB more (gzip), and twice that on desktops that start the worker. Rapier is split into its own chunk (`manualChunks` in `vite.config.js`) so returning players keep it cached across game releases. `scripts/bundle-budget.json` budgets the three chunks separately. Rapier 0.19.3, the last release before soft bodies, is 2,239 KB / 834 KB gzip if the size ever has to come back down.
+
+## Uncalled kernels removed (2026-12-06)
+
+The boundary rule in `docs/architecture/language-strategy.md` requires a real caller and a benchmark for every C++ kernel. Removed, with their JS fallbacks, types and tests: `vec3Distance`, `vec3DistanceSq`, `vec3Dot`, `vec3Length`, `vec3Normalize`, `applyVelocityDamping` / `*Out` / `Batch`, `reflectVelocity` / `*Out`, `computeSpringForcesBatch`, `closestPointsOnSegmentBatch`. The two game callers of the scalar distance helpers (`game-loop/effects-tick.ts` black-hole radius check, `gpu-chores/cpu-jobs.js` `batched_distance`) now compute inline in JS instead of crossing Embind once per entity. The tables above that list those kernels are historical.
+
+Build changes in the same pass: Release `INITIAL_MEMORY` 32 MB → 2 MB (Debug stays 32 MB for ASan), the `-Weverything` Debug flags replaced by a curated `-Werror` set in every config, and `HEAPF32` dropped from `EXPORTED_RUNTIME_METHODS` (an "invalid item" link warning in 3.1.50; the glue exports it anyway, checked by `npm run check:wasm`).
+
+| Artefact | Before (raw / gzip) | After (raw / gzip) |
+|---|---|---|
+| `marble_physics.wasm` | 19,000 B / 7,986 B | 12,143 B / 5,703 B |
+| `marble_physics.js` | 14,762 B / 6,308 B | 14,762 B / 6,308 B |

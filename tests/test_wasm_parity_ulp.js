@@ -45,21 +45,11 @@ const REPORT = process.argv.includes('--report');
  * distance's rounding error by the exponent (up to 3 here).
  */
 const ULP_BOUND = {
-    vec3Distance: 4,
-    vec3DistanceSq: 8,
-    vec3Dot: 4,
-    vec3Length: 4,
-    vec3Normalize: 6,
     computeDopplerRate: 4,
-    applyVelocityDamping: 4,
     computeForceField: 24,
     computeSpringForce: 8,
-    reflectVelocity: 12,
     closestPointOnSegment: 12,
-    applyVelocityDampingBatch: 4,
     computeForceFieldsBatch: 24,
-    computeSpringForcesBatch: 12,
-    closestPointsOnSegmentBatch: 12,
 };
 
 const SAMPLES = 20000;
@@ -125,36 +115,6 @@ function kernels(wasm, runner) {
     const ptr = runner._scalarOutPtr;
     const obj = (o) => [o.x, o.y, o.z];
     return {
-        vec3Distance: {
-            gen: () => [...vec(), ...vec()],
-            js: (a) => jsFallback.vec3Distance(...a),
-            wasm: (a) => wasm.vec3Distance(...a),
-            scale: (_a, r) => r,
-        },
-        vec3DistanceSq: {
-            gen: () => [...vec(), ...vec()],
-            js: (a) => jsFallback.vec3DistanceSq(...a),
-            wasm: (a) => wasm.vec3DistanceSq(...a),
-            scale: (_a, r) => r,
-        },
-        vec3Dot: {
-            gen: () => [...vec(), ...vec()],
-            js: (a) => jsFallback.vec3Dot(...a),
-            wasm: (a) => wasm.vec3Dot(...a),
-            scale: (a) => absDot(...a),
-        },
-        vec3Length: {
-            gen: () => vec(),
-            js: (a) => jsFallback.vec3Length(...a),
-            wasm: (a) => wasm.vec3Length(...a),
-            scale: (_a, r) => r,
-        },
-        vec3Normalize: {
-            gen: () => vec(),
-            js: (a) => obj(jsFallback.vec3Normalize(...a)),
-            wasm: (a) => obj(wasm.vec3Normalize(...a)),
-            scale: (_a, r) => r,
-        },
         computeDopplerRate: {
             // velocity, camera, marble, speedOfSound, maxShift
             gen: () => [...vec([1, 10, 40]), ...vec([1, 10, 50]), ...vec([1, 10, 50]), positive(5, 400), positive(0.05, 0.9)],
@@ -164,13 +124,6 @@ function kernels(wasm, runner) {
                 const dx = a[3] - a[6], dy = a[4] - a[7], dz = a[5] - a[8];
                 return 1 + absDot(a[0], a[1], a[2], dx, dy, dz) / Math.hypot(dx, dy, dz) / a[9];
             },
-        },
-        applyVelocityDamping: {
-            // velocity, dampingFactor, dt, maxSpeed (0 = uncapped)
-            gen: () => [...vec(), positive(0, 3), positive(1 / 240, 1 / 20), rnd() < 0.3 ? 0 : positive(0.5, 60)],
-            js: (a) => obj(jsFallback.applyVelocityDamping(...a)),
-            wasm: (a) => { wasm.applyVelocityDampingOut(ptr, ...a); return out(); },
-            scale: (a) => [a[0], a[1], a[2]],
         },
         computeForceField: {
             // field, marble, strength, falloffExp, minDist, maxDist, softening
@@ -197,20 +150,6 @@ function kernels(wasm, runner) {
                 const dist = Math.hypot(dx, dy, dz);
                 const terms = a[7] * (dist + a[6]) + a[8] * absDot(a[9], a[10], a[11], dx / dist, dy / dist, dz / dist);
                 return [dx, dy, dz].map((d) => (Math.abs(d) / dist) * terms);
-            },
-        },
-        reflectVelocity: {
-            // velocity, normal (unit-ish), restitution
-            gen: () => {
-                const n = vec([1]);
-                const len = Math.hypot(...n) || 1;
-                return [...vec(), f32(n[0] / len), f32(n[1] / len), f32(n[2] / len), positive(0, 1.5)];
-            },
-            js: (a) => obj(jsFallback.reflectVelocity(...a)),
-            wasm: (a) => { wasm.reflectVelocityOut(ptr, ...a); return out(); },
-            scale: (a) => {
-                const terms = (1 + a[6]) * absDot(a[0], a[1], a[2], a[3], a[4], a[5]);
-                return [0, 1, 2].map((i) => Math.abs(a[i]) + terms * Math.abs(a[3 + i]));
             },
         },
         closestPointOnSegment: {
@@ -287,16 +226,6 @@ async function main() {
     // ── Batch kernels: SIMD lanes and the scalar tail both stay inside the bound ──
     console.log(`\nBatch kernels (sizes ${BATCH_SIZES.join(', ')})`);
     const batches = {
-        applyVelocityDampingBatch: (n) => {
-            const k = table.applyVelocityDamping;
-            const params = k.gen().slice(3);
-            const velocities = new Float32Array(n * 3).map(() => value());
-            const got = new Float32Array(n * 3);
-            const want = new Float32Array(n * 3);
-            runner.applyVelocityDampingBatch(velocities, got, n, ...params);
-            jsFallback.applyVelocityDampingBatch(velocities, want, n, ...params);
-            return { got, want, scale: (i) => k.scale([velocities[i * 3], velocities[i * 3 + 1], velocities[i * 3 + 2]]) };
-        },
         computeForceFieldsBatch: (n) => {
             const k = table.computeForceField;
             const positions = new Float32Array(n * 3);
@@ -321,50 +250,6 @@ async function main() {
             runner.computeForceFieldsBatch(positions, strengths, got, n, ...field, ...params);
             jsFallback.computeForceFieldsBatch(positions, strengths, want, n, ...field, ...params);
             return { got, want, scale: (i) => [want[i * 3], want[i * 3 + 1], want[i * 3 + 2]] };
-        },
-        computeSpringForcesBatch: (n) => {
-            const k = table.computeSpringForce;
-            const positions = new Float32Array(n * 3);
-            const anchors = new Float32Array(n * 3);
-            const velocities = new Float32Array(n * 3);
-            const rest = new Float32Array(n);
-            const stiff = new Float32Array(n);
-            const damp = new Float32Array(n);
-            const args = [];
-            for (let i = 0; i < n; i++) {
-                let a = null;
-                while (!a) a = k.gen();
-                args.push(a);
-                positions.set(a.slice(0, 3), i * 3);
-                anchors.set(a.slice(3, 6), i * 3);
-                rest[i] = a[6]; stiff[i] = a[7]; damp[i] = a[8];
-                velocities.set(a.slice(9, 12), i * 3);
-            }
-            const got = new Float32Array(n * 3);
-            const want = new Float32Array(n * 3);
-            runner.computeSpringForcesBatch(positions, anchors, velocities, rest, stiff, damp, got, n);
-            jsFallback.computeSpringForcesBatch(positions, anchors, velocities, rest, stiff, damp, want, n);
-            return { got, want, scale: (i) => k.scale(args[i]) };
-        },
-        closestPointsOnSegmentBatch: (n) => {
-            const k = table.closestPointOnSegment;
-            const p0 = new Float32Array(n * 3);
-            const p1 = new Float32Array(n * 3);
-            const q = new Float32Array(n * 3);
-            const args = [];
-            for (let i = 0; i < n; i++) {
-                let a = null;
-                while (!a) a = k.gen();
-                args.push(a);
-                p0.set(a.slice(0, 3), i * 3);
-                p1.set(a.slice(3, 6), i * 3);
-                q.set(a.slice(6, 9), i * 3);
-            }
-            const got = new Float32Array(n * 3);
-            const want = new Float32Array(n * 3);
-            runner.closestPointsOnSegmentBatch(p0, p1, q, got, n);
-            jsFallback.closestPointsOnSegmentBatch(p0, p1, q, want, n);
-            return { got, want, scale: (i) => k.scale(args[i]) };
         },
     };
     for (const [name, build] of Object.entries(batches)) {
@@ -394,21 +279,14 @@ async function main() {
         return g.every((v, i) => classOf(v) === classOf(f32(w[i])) && (classOf(v) !== 'finite' || ulpError(v, w[i], w[i]) <= 16));
     };
     const BASE = {
-        vec3Distance: [1, 2, 3, 4, 6, 8],
-        vec3DistanceSq: [1, 2, 3, 4, 6, 8],
-        vec3Dot: [1, 2, 3, 4, 6, 8],
-        vec3Length: [1, 2, 3],
-        vec3Normalize: [1, 2, 3],
         computeDopplerRate: [5, 1, 0, 10, 2, 0, 0, 0, 1, 20, 0.3],
-        applyVelocityDamping: [3, 4, 5, 0.8, 1 / 60, 4],
         computeForceField: [0, 0, 0, 5, 1, 2, 20, 2, 0.5, 25, 0],
         computeSpringForce: [0, 1, 0, 10, 2, 3, 5, 40, 2, 1, 2, 3],
-        reflectVelocity: [3, -4, 5, 0, 1, 0, 0.8],
         closestPointOnSegment: [0, 0, 0, 10, 1, 2, 4, 3, 1],
     };
     /** Vector slots only: scalar tuning parameters are never non-finite in game code. */
     const VECTOR_SLOTS = {
-        computeDopplerRate: 9, applyVelocityDamping: 3, computeForceField: 6, computeSpringForce: 6, reflectVelocity: 6,
+        computeDopplerRate: 9, computeForceField: 6, computeSpringForce: 6,
     };
     for (const [name, base] of Object.entries(BASE)) {
         const k = table[name];
@@ -455,26 +333,9 @@ async function main() {
                 jsFallback.computeForceFieldsBatch(positions, ones, want, n, 0, 0, 0, 2, 0.5, 25, 0);
                 compare(`forceFields(${special}@${at})`, got, want);
 
-                const anchors = fill([10, 2, 3]);
-                const vels = fill([1, 2, 3]);
-                runner.computeSpringForcesBatch(positions, anchors, vels, ones, ones, ones, got, n);
-                jsFallback.computeSpringForcesBatch(positions, anchors, vels, ones, ones, ones, want, n);
-                compare(`springForces(${special}@${at})`, got, want);
-
-                const p1 = poison(fill([10, 1, 2]));
-                const p0 = fill([0, 0, 0]);
-                const q = fill([4, 3, 1]);
-                runner.closestPointsOnSegmentBatch(p0, p1, q, got, n);
-                jsFallback.closestPointsOnSegmentBatch(p0, p1, q, want, n);
-                compare(`closestPoints(${special}@${at})`, got, want);
-
-                const v = poison(fill([3, 4, 5]));
-                runner.applyVelocityDampingBatch(v, got, n, 0.8, 1 / 60, 4);
-                jsFallback.applyVelocityDampingBatch(v, want, n, 0.8, 1 / 60, 4);
-                compare(`damping(${special}@${at})`, got, want);
             }
         }
-        check('batch kernels: non-finite element matches the fallback in a SIMD lane and in the scalar tail', bad.length === 0, bad.slice(0, 6).join('\n       '));
+        check('computeForceFieldsBatch: non-finite element matches the fallback in a SIMD lane and in the scalar tail', bad.length === 0, bad.slice(0, 6).join('\n       '));
     }
 
     // ── Cut-offs: both sides agree on which side a clearly-inside input falls ──
@@ -482,8 +343,6 @@ async function main() {
     {
         const zero = (v) => v.every((c) => c === 0);
         const cases = [
-            ['vec3Normalize below 1e-6 → zero vector', 'vec3Normalize', [3e-7, 0, 4e-7], zero],
-            ['vec3Normalize above 1e-6 → unit vector', 'vec3Normalize', [1.2e-6, 0, 1.6e-6], (v) => Math.abs(Math.hypot(...v) - 1) < 1e-6],
             ['computeForceField closer than 1e-6 → zero', 'computeForceField', [1, 2, 3, 1, f32(2 + 4e-7), 3, 20, 2, 0.5, 25, 0], zero],
             ['computeForceField beyond maxDist → zero', 'computeForceField', [0, 0, 0, 25.5, 0, 0, 20, 2, 0.5, 25, 0], zero],
             ['computeForceField inside maxDist → non-zero', 'computeForceField', [0, 0, 0, 24.5, 0, 0, 20, 2, 0.5, 25, 0], (v) => v[0] < 0],

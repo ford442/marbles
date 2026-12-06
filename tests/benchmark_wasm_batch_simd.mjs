@@ -3,9 +3,8 @@
  * benchmark_wasm_batch_simd.mjs
  *
  * Throughput benchmark for the SIMD-vectorized WASM batch kernels
- * (computeForceFieldsBatch, applyVelocityDampingBatch, computeSpringForcesBatch,
- * closestPointsOnSegmentBatch) and their scalar `*Out` counterparts (one call
- * per entity) against a 1000-entity workload. Reports absolute throughput for the currently built
+ * (computeForceFieldsBatch, the only batch kernel the game calls) and the
+ * scalar `*Out` entry points (one call per entity) against a 1000-entity workload. Reports absolute throughput for the currently built
  * public/wasm/marble_physics.{js,wasm}, and — when --baseline-dir points at
  * a previously built copy of those files (e.g. checked out from git history
  * before a WASM change) — reports the improvement between the two.
@@ -22,7 +21,7 @@
  *   node tests/benchmark_wasm_batch_simd.mjs --baseline-dir /path/to/old/public/wasm
  *   # fail unless the named kernels improve by >= 20% (min sample):
  *   node tests/benchmark_wasm_batch_simd.mjs --baseline-dir ... \
- *       --require computeSpringForcesBatch,closestPointsOnSegmentBatch
+ *       --require computeForceFieldsBatch
  */
 
 import { performance } from 'node:perf_hooks';
@@ -83,29 +82,12 @@ function makeForceFieldDataset(count) {
     return { positions, strengths, out: new Float32Array(count * 3) };
 }
 
-function makeVelocityDataset(count) {
-    const velocities = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-        const base = i * 3;
-        const speedScale = i % 2 === 0 ? 12 : 3; // mix of over/under the speed cap
-        velocities[base] = Math.sin(i) * speedScale;
-        velocities[base + 1] = Math.cos(i * 1.3) * speedScale;
-        velocities[base + 2] = Math.sin(i * 0.7) * speedScale;
-    }
-    return { velocities, out: new Float32Array(count * 3) };
-}
-
 function makeForceFieldFn(runner, count) {
     const { positions, strengths, out } = makeForceFieldDataset(count);
     return () => runner.computeForceFieldsBatch(
         positions, strengths, out, count,
         0, 0, 0, 1.0, 0.5, 25, 0
     );
-}
-
-function makeVelocityDampingFn(runner, count) {
-    const { velocities, out } = makeVelocityDataset(count);
-    return () => runner.applyVelocityDampingBatch(velocities, out, count, 0.8, 1 / 60, 8);
 }
 
 function makeSpringDataset(count) {
@@ -146,18 +128,6 @@ function makeSegmentDataset(count) {
     return { p0, p1, q, out: new Float32Array(count * 3) };
 }
 
-function makeSpringFn(runner, count) {
-    const d = makeSpringDataset(count);
-    return () => runner.computeSpringForcesBatch(
-        d.positions, d.anchors, d.velocities, d.restLengths, d.stiffnesses, d.dampings, d.out, count
-    );
-}
-
-function makeSegmentFn(runner, count) {
-    const { p0, p1, q, out } = makeSegmentDataset(count);
-    return () => runner.closestPointsOnSegmentBatch(p0, p1, q, out, count);
-}
-
 // ── Scalar entry points (`*Out`): one WASM call per entity ───────────────────
 // The path the game takes below FORCE_BATCH_THRESHOLD. Unlike the hand-written
 // SIMD batch loops, this code is whatever the compiler makes of the scalar
@@ -172,18 +142,6 @@ function makeScalarForceFieldFn(runner, count) {
         for (let i = 0; i < count; i++) {
             const b = i * 3;
             mod.computeForceFieldOut(ptr, 0, 0, 0, positions[b], positions[b + 1], positions[b + 2], strengths[i], 2.0, 0.5, 25, 0);
-        }
-    };
-}
-
-function makeScalarVelocityDampingFn(runner, count) {
-    const { velocities } = makeVelocityDataset(count);
-    const mod = runner._mod;
-    const ptr = runner._scalarOutPtr;
-    return () => {
-        for (let i = 0; i < count; i++) {
-            const b = i * 3;
-            mod.applyVelocityDampingOut(ptr, velocities[b], velocities[b + 1], velocities[b + 2], 0.8, 1 / 60, 8);
         }
     };
 }
@@ -219,11 +177,7 @@ function makeScalarSegmentFn(runner, count) {
 
 const KERNELS = [
     ['computeForceFieldsBatch', makeForceFieldFn],
-    ['applyVelocityDampingBatch', makeVelocityDampingFn],
-    ['computeSpringForcesBatch', makeSpringFn],
-    ['closestPointsOnSegmentBatch', makeSegmentFn],
     ['computeForceFieldOut (scalar, per entity)', makeScalarForceFieldFn],
-    ['applyVelocityDampingOut (scalar, per entity)', makeScalarVelocityDampingFn],
     ['computeSpringForceOut (scalar, per entity)', makeScalarSpringFn],
     ['closestPointOnSegmentOut (scalar, per entity)', makeScalarSegmentFn],
 ];

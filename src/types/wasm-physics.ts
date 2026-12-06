@@ -2,11 +2,6 @@ import type { Vec3 } from './geometry.js';
 
 /** Scalar or batch physics helpers exposed by wasm-bridge (WASM or JS fallback). */
 export interface MarblePhysicsApi {
-    vec3Distance(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
-    vec3DistanceSq(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
-    vec3Dot(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
-    vec3Length(x: number, y: number, z: number): number;
-    vec3Normalize(x: number, y: number, z: number): Vec3;
     computeDopplerRate(
         vx: number,
         vy: number,
@@ -20,22 +15,6 @@ export interface MarblePhysicsApi {
         speedOfSound: number,
         maxShift: number,
     ): number;
-    applyVelocityDamping(
-        vx: number,
-        vy: number,
-        vz: number,
-        dampingFactor: number,
-        dt: number,
-        maxSpeed: number,
-    ): Vec3;
-    applyVelocityDampingBatch(
-        velocities: Float32Array,
-        out: Float32Array,
-        count: number,
-        dampingFactor: number,
-        dt: number,
-        maxSpeed: number,
-    ): void;
     computeForceField(
         fieldX: number,
         fieldY: number,
@@ -105,15 +84,6 @@ export interface MarblePhysicsApi {
         velY: number,
         velZ: number,
     ): void;
-    reflectVelocity(
-        vx: number,
-        vy: number,
-        vz: number,
-        nx: number,
-        ny: number,
-        nz: number,
-        restitution: number,
-    ): Vec3;
     closestPointOnSegment(
         p0x: number,
         p0y: number,
@@ -125,23 +95,6 @@ export interface MarblePhysicsApi {
         qy: number,
         qz: number,
     ): Vec3;
-    computeSpringForcesBatch(
-        positions: Float32Array,
-        anchors: Float32Array,
-        velocities: Float32Array,
-        restLengths: Float32Array,
-        stiffnesses: Float32Array,
-        dampings: Float32Array,
-        out: Float32Array,
-        count: number,
-    ): void;
-    closestPointsOnSegmentBatch(
-        p0: Float32Array,
-        p1: Float32Array,
-        q: Float32Array,
-        out: Float32Array,
-        count: number,
-    ): void;
 }
 
 /** Emscripten module surface used by WasmBatchRunner. */
@@ -162,14 +115,6 @@ export interface MarblePhysicsWasmModule {
         maxDist: number,
         softening: number,
     ): void;
-    applyVelocityDampingBatch(
-        velocitiesPtr: number,
-        outPtr: number,
-        count: number,
-        dampingFactor: number,
-        dt: number,
-        maxSpeed: number,
-    ): void;
     computeForceFieldOut(
         outPtr: number,
         fieldX: number,
@@ -183,15 +128,6 @@ export interface MarblePhysicsWasmModule {
         minDist: number,
         maxDist: number,
         softening: number,
-    ): void;
-    applyVelocityDampingOut(
-        outPtr: number,
-        vx: number,
-        vy: number,
-        vz: number,
-        dampingFactor: number,
-        dt: number,
-        maxSpeed: number,
     ): void;
     computeSpringForceOut(
         outPtr: number,
@@ -208,16 +144,6 @@ export interface MarblePhysicsWasmModule {
         velY: number,
         velZ: number,
     ): void;
-    reflectVelocityOut(
-        outPtr: number,
-        vx: number,
-        vy: number,
-        vz: number,
-        nx: number,
-        ny: number,
-        nz: number,
-        restitution: number,
-    ): void;
     closestPointOnSegmentOut(
         outPtr: number,
         p0x: number,
@@ -230,28 +156,6 @@ export interface MarblePhysicsWasmModule {
         qy: number,
         qz: number,
     ): void;
-    computeSpringForcesBatch(
-        positionsPtr: number,
-        anchorsPtr: number,
-        velocitiesPtr: number,
-        restLengthsPtr: number,
-        stiffnessesPtr: number,
-        dampingsPtr: number,
-        outPtr: number,
-        count: number,
-    ): void;
-    closestPointsOnSegmentBatch(
-        p0Ptr: number,
-        p1Ptr: number,
-        qPtr: number,
-        outPtr: number,
-        count: number,
-    ): void;
-    vec3Distance(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
-    vec3DistanceSq(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
-    vec3Dot(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
-    vec3Length(x: number, y: number, z: number): number;
-    vec3Normalize(x: number, y: number, z: number): Vec3;
     computeDopplerRate(
         vx: number,
         vy: number,
@@ -265,14 +169,6 @@ export interface MarblePhysicsWasmModule {
         speedOfSound: number,
         maxShift: number,
     ): number;
-    applyVelocityDamping(
-        vx: number,
-        vy: number,
-        vz: number,
-        dampingFactor: number,
-        dt: number,
-        maxSpeed: number,
-    ): Vec3;
     computeForceField(
         fieldX: number,
         fieldY: number,
@@ -299,15 +195,6 @@ export interface MarblePhysicsWasmModule {
         velX: number,
         velY: number,
         velZ: number,
-    ): Vec3;
-    reflectVelocity(
-        vx: number,
-        vy: number,
-        vz: number,
-        nx: number,
-        ny: number,
-        nz: number,
-        restitution: number,
     ): Vec3;
     closestPointOnSegment(
         p0x: number,

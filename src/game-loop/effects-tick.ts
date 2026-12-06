@@ -68,9 +68,8 @@ export class GameLoopEffectsTick {
                             if (body === playerRb) continue
         
                             const bodyPos = body.translation()
-                            if (physics.vec3DistanceSq(
-                                    pos.x, pos.y, pos.z,
-                                    bodyPos.x, bodyPos.y, bodyPos.z) > radiusSq) continue
+                            const ddx = bodyPos.x - pos.x, ddy = bodyPos.y - pos.y, ddz = bodyPos.z - pos.z
+                            if (ddx * ddx + ddy * ddy + ddz * ddz > radiusSq) continue
         
                             targets.push({
                                 body,
