@@ -22,7 +22,7 @@
     "radius": 0.55,
     "density": 1.2,
     "friction": 0.05,
-    "restitution": 1.5,
+    "restitution": 1,
     "gravityScale": 0.5
   }
 }

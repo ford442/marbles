@@ -24,6 +24,6 @@
     "radius": 0.95,
     "density": 150,
     "friction": 0,
-    "restitution": 1.5
+    "restitution": 1
   }
 }

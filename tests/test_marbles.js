@@ -55,8 +55,14 @@ const byName = (name) => marblesInfo.find((m) => m.name === name);
 
 // ── Restitution ≤ 1 unless listed in _bouncy-cap.json (≤ 1.5) ────────────────
 {
-    const cap = bouncyCapLimits(JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'marbles', '_bouncy-cap.json'), 'utf8')));
+    const capFile = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'marbles', '_bouncy-cap.json'), 'utf8'));
+    const cap = bouncyCapLimits(capFile);
     assert.ok(Object.keys(cap).length > 0 && Object.keys(cap).length <= 5, 'bouncyCap is a short, explicit list');
+    for (const id of Object.keys(cap)) {
+        assert.ok(typeof capFile[id].reason === 'string' && capFile[id].reason.trim().length > 0, `${id}: exception needs a reason`);
+        assert.ok(!/legacy hardcoded/i.test(capFile[id].reason), `${id}: legacy values alone are not a reason`);
+        assert.ok(marblesInfo.find((m) => m.id === id)?.restitution > MAX_RESTITUTION, `${id}: remove unused exception`);
+    }
     for (const m of marblesInfo) {
         const limit = cap[m.id] ?? MAX_RESTITUTION;
         assert.ok((m.restitution ?? 0.5) <= limit, `${m.id}: restitution ${m.restitution} > ${limit}`);
@@ -67,6 +73,12 @@ const byName = (name) => marblesInfo.find((m) => m.name === name);
     assert.deepEqual(findCatalogProblems(def(1.2), { bouncyCap: { x: 1.4 } }), [], 'listed marble may exceed 1.0');
     assert.ok(findCatalogProblems(def(1.45), { bouncyCap: { x: 1.4 } }).length > 0, 'its own cap still applies');
     assert.ok(findCatalogProblems(def(1.2), { bouncyCap: { x: 2 } }).length > 0, 'cap above the hard max is rejected');
+    for (const id of ['super_bouncy', 'hyper_bouncing_prism', 'astral_jumper']) {
+        assert.equal(marblesInfo.find((m) => m.id === id)?.restitution, 1.5, `${id}: retain bounce identity`);
+    }
+    for (const id of ['purple_heavy', 'plasma', 'nebula_smasher_core']) {
+        assert.equal(marblesInfo.find((m) => m.id === id)?.restitution, 1, `${id}: clamp legacy bounce`);
+    }
 }
 
 // ── Ported roster keeps its look ────────────────────────────────────────────
@@ -88,16 +100,17 @@ function memoryStorage() {
 }
 {
     const premium = marblesInfo.find((m) => m.premium);
-    const campaign = marblesInfo.find((m) => m.unlock === 'campaign');
     const free = marblesInfo.find((m) => m.unlock === 'default' && m.id !== DEFAULT_MARBLE_ID);
-    assert.ok(premium && campaign && free);
+    assert.ok(premium && free);
+    // The shipped catalog has no campaign-locked marble yet; exercise the supported policy with a fixture.
+    const campaign = { ...free, id: 'campaign_fixture', unlock: 'campaign' };
     assert.ok(isMarbleUnlocked(free, []), 'default marbles are free');
     assert.ok(!isMarbleUnlocked(campaign, []) && isMarbleUnlocked(campaign, [campaign.id]), 'campaign marbles need the unlock');
     assert.ok(!isMarbleUnlocked(premium, []) && isMarbleUnlocked(premium, [premium.id]), 'premium marbles need a grant');
     assert.ok(!isMarbleUnlocked({ ...premium, unlock: 'default' }, []), 'premium is never free, whatever unlock says');
 
     const storage = memoryStorage();
-    const ctx = { catalog: marblesInfo, unlockedIds: [], storage };
+    const ctx = { catalog: [...marblesInfo, campaign], unlockedIds: [], storage };
     assert.deepEqual(selectMarble(premium.id, ctx), { ok: false, reason: 'locked' }, 'locked premium marble cannot be selected');
     assert.deepEqual(selectMarble(campaign.id, ctx), { ok: false, reason: 'locked' });
     assert.deepEqual(selectMarble('no_such_marble', ctx), { ok: false, reason: 'unknown' });

@@ -290,7 +290,7 @@ Marbles are the playable spheres with unique physics and appearance.
 - `radius` (0.1-2.0) - Size of the marble
 - `density` - Affects mass (higher = heavier)
 - `friction` (0-1) - Surface grip (lower = more slippery)
-- `restitution` (0-1) - Bounciness. Above 1 adds energy on every bounce, so it is only allowed (≤ 1.5) for marbles listed with a reason in `assets/marbles/_bouncy-cap.json`
+- `restitution` (0–1) - Bounciness. Above 1 adds energy on every bounce. At most five exceptions (≤ 1.5) are allowed in `assets/marbles/_bouncy-cap.json`, each with a gameplay reason: bouncing must be central to the marble's identity, not merely a legacy value. The current exceptions are Super Bouncy, Hyper-Bouncing Prism, and Astral Jumper.
 - `linearDamping` - Slows down linear movement
 - `angularDamping` - Slows down spinning
 
