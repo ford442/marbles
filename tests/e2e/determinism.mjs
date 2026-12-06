@@ -19,19 +19,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
+import appConfig from '../../vite.config.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const golden = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'physics-determinism.json'), 'utf8'));
 
 // A bare server rather than vite.config.js: its asset-copy plugin writes into
-// dist/ whenever a server closes. Only the isolation headers matter here
-// (SharedArrayBuffer needs COOP/COEP, as in the real app).
+// dist/ whenever a server closes. Reuse its Rapier alias and WASM plugins so
+// this compares the browser binary against Node's compat-package fixture.
 const server = await createServer({
     configFile: false,
     root: ROOT,
     base: '/marbles/',
     logLevel: 'error',
-    optimizeDeps: { exclude: ['@dimforge/rapier3d-compat'] },
+    resolve: appConfig.resolve,
+    worker: appConfig.worker,
+    plugins: appConfig.plugins.filter((plugin) => plugin.name === 'vite-plugin-wasm'),
+    optimizeDeps: appConfig.optimizeDeps,
     server: {
         port: 0,
         host: '127.0.0.1',

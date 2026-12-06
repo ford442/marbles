@@ -7,6 +7,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Independent gates keep a failure in one area from hiding failures in another.
 # The WASM and Filament checks verify that committed binaries match their sources.
 jobs:
@@ -160,14 +163,20 @@ jobs:
       matrix:
         include:
           - name: Smoke
-            script: test:e2e:smoke
+            command: npm run test:e2e:smoke
             preview: true
           - name: Gameplay actions
-            script: test:e2e:actions
+            command: npm run test:e2e:actions
             preview: true
           - name: Physics determinism
-            script: test:e2e:determinism
+            command: npm run test:e2e:determinism
             preview: false
+          - name: Production workers
+            command: node tests/e2e/rapier-worker-production.mjs
+            preview: true
+          - name: Ranked browser and verifier
+            command: node --experimental-strip-types --no-warnings tests/e2e/ranked-run.mjs tutorial
+            preview: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -205,9 +214,9 @@ jobs:
 
       # The determinism test starts its own dev server on a free port.
       - name: Run ${{ matrix.name }}
-        run: npm run ${{ matrix.script }}
+        run: ${{ matrix.command }}
         env:
-          BASE_URL: http://127.0.0.1:5173/
+          BASE_URL: http://127.0.0.1:5173/marbles/
 
   # FastAPI backend uses MemoryStorage and a Python fake of the Node verifier.
   backend-tests:

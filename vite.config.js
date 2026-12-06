@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { visualizer } from 'rollup-plugin-visualizer';
 import fs from 'node:fs';
 import path from 'node:path';
+import wasm from 'vite-plugin-wasm';
 
 function copyDirSync(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
@@ -97,7 +98,23 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/marbles/',
   // Module workers: the editor's autopilot check builds levels, which loads
   // factory zones through dynamic import() (needs code-splitting, not iife).
-  worker: { format: 'es' },
+  worker: {
+    format: 'es',
+    plugins: () => [wasm()],
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/@dimforge/rapier3d/')) return 'rapier-worker';
+          return undefined;
+        },
+      },
+    },
+  },
+  resolve: {
+    alias: [
+      { find: /^@dimforge\/rapier3d-compat$/, replacement: path.resolve('src/game/rapier-browser.js') },
+    ],
+  },
   server: {
     headers: CROSS_ORIGIN_ISOLATION_HEADERS,
   },
@@ -107,10 +124,11 @@ export default defineConfig({
     headers: CROSS_ORIGIN_ISOLATION_HEADERS,
   },
   optimizeDeps: {
-    exclude: ['@dimforge/rapier3d-compat']
+    exclude: ['@dimforge/rapier3d-compat', '@dimforge/rapier3d']
   },
 assetsInclude: ['**/*.wasm', '**/*.filmat', '**/*.glb', '**/*.gltf', '**/*.wgsl'],
   plugins: [
+    wasm(),
     copyAssetsPlugin(),
     relativeHtmlAssetsPlugin(),
     // BUNDLE_STATS=1 npx vite build → dist/bundle-stats.json (module → chunk map)
@@ -122,22 +140,18 @@ assetsInclude: ['**/*.wasm', '**/*.filmat', '**/*.glb', '**/*.gltf', '**/*.wgsl'
     })] : []),
   ],
   build: {
+    target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
     rollupOptions: {
       // marble_physics.js is loaded dynamically by src/wasm-bridge.js when the
       // WASM binary is present; it must remain a static asset rather than a bundle.
       external: [/\/wasm\/marble_physics\.js$/],
       output: {
-        // Rapier (JS glue + its WASM inlined as base64, ~4.3 MB since 0.21)
-        // gets its own chunk: its hash only changes when the dependency does,
-        // so returning players keep it cached across game releases, and the
-        // entry-chunk budget measures game code. scripts/bundle-budget.json
-        // budgets this chunk separately.
+        // Keep Rapier's browser glue separate from the entry chunk.
         manualChunks(id) {
-          if (id.includes('/node_modules/@dimforge/rapier3d-compat/')) return 'rapier';
+          if (id.includes('/node_modules/@dimforge/rapier3d/')) return 'rapier-browser';
           return undefined;
         },
       },
     }
   }
 });
-

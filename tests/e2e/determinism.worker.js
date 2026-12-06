@@ -1,7 +1,6 @@
-import { runBothBackends } from '../support/physics-determinism.js';
-
 self.onmessage = async (event) => {
     try {
+        const { runBothBackends } = await import('../support/physics-determinism.js');
         const results = [];
         for (const hz of event.data.rates) {
             const r = await runBothBackends({ hz });

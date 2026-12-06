@@ -27,7 +27,7 @@ The browser and the server don't run two implementations that we hope agree. The
 | Spawn the marble | `spawnRunMarble` (`run-world.ts`), the same descriptor as `MarbleRegistry._createMarbleBody` | ranked run, verifier |
 | One fixed step | `RunSim.step` → `advanceSimStep` (legacy platforms → `ZoneScope.tick` → `world.step`) | ranked run, verifier (`advanceSimStep` also drives the harness) |
 
-Rapier is a WebAssembly build (`@dimforge/rapier3d-compat`). WebAssembly float arithmetic is deterministic, so the same binary gives the same bits in every browser and in Node.
+Browser builds use the external WASM from `@dimforge/rapier3d`; the Node verifier uses `@dimforge/rapier3d-compat` at the same pinned version. The browser/Node determinism and ranked-run tests check their parity. WebAssembly float arithmetic is deterministic, but the complete run can still depend on host math when constructing geometry.
 
 ### What a ranked run excludes
 
