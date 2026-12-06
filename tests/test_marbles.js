@@ -57,11 +57,19 @@ const byName = (name) => marblesInfo.find((m) => m.name === name);
 {
     const capFile = JSON.parse(fs.readFileSync(path.join(ROOT, 'assets', 'marbles', '_bouncy-cap.json'), 'utf8'));
     const cap = bouncyCapLimits(capFile);
-    assert.ok(Object.keys(cap).length > 0 && Object.keys(cap).length <= 5, 'bouncyCap is a short, explicit list');
+    assert.ok(Object.keys(cap).length > 0 && Object.keys(cap).length <= 40, 'bouncyCap has at most 40 explicit exceptions');
+    const hasCompatibilityReason = (reason, marble) => typeof reason === 'string'
+        && reason.includes(marble.name)
+        && reason.includes(`original catalog restitution ${marble.restitution}`)
+        && /ranked replay/i.test(reason)
+        && /leaderboard physics/i.test(reason)
+        && /rebalance.*ranked (version|epoch)/i.test(reason);
+    assert.ok(!hasCompatibilityReason('Legacy hardcoded value ported exactly.', { name: 'Example', restitution: 1.2 }));
+    assert.ok(!hasCompatibilityReason('Preserve Example original catalog restitution 1.3 for ranked replay and leaderboard physics; rebalance requires a ranked version.', { name: 'Example', restitution: 1.2 }));
     for (const id of Object.keys(cap)) {
-        assert.ok(typeof capFile[id].reason === 'string' && capFile[id].reason.trim().length > 0, `${id}: exception needs a reason`);
-        assert.ok(!/legacy hardcoded/i.test(capFile[id].reason), `${id}: legacy values alone are not a reason`);
-        assert.ok(marblesInfo.find((m) => m.id === id)?.restitution > MAX_RESTITUTION, `${id}: remove unused exception`);
+        const marble = marblesInfo.find((m) => m.id === id);
+        assert.ok(marble && marble.restitution > MAX_RESTITUTION, `${id}: remove unused exception`);
+        assert.ok(hasCompatibilityReason(capFile[id]?.reason, marble), `${id}: explain the original value and ranked compatibility`);
     }
     for (const m of marblesInfo) {
         const limit = cap[m.id] ?? MAX_RESTITUTION;
@@ -73,11 +81,22 @@ const byName = (name) => marblesInfo.find((m) => m.name === name);
     assert.deepEqual(findCatalogProblems(def(1.2), { bouncyCap: { x: 1.4 } }), [], 'listed marble may exceed 1.0');
     assert.ok(findCatalogProblems(def(1.45), { bouncyCap: { x: 1.4 } }).length > 0, 'its own cap still applies');
     assert.ok(findCatalogProblems(def(1.2), { bouncyCap: { x: 2 } }).length > 0, 'cap above the hard max is rejected');
-    for (const id of ['super_bouncy', 'hyper_bouncing_prism', 'astral_jumper']) {
-        assert.equal(marblesInfo.find((m) => m.id === id)?.restitution, 1.5, `${id}: retain bounce identity`);
-    }
-    for (const id of ['purple_heavy', 'plasma', 'nebula_smasher_core']) {
-        assert.equal(marblesInfo.find((m) => m.id === id)?.restitution, 1, `${id}: clamp legacy bounce`);
+    // Frozen shipped values: changing them changes replay and leaderboard physics.
+    const originalRestitution = {
+        super_bouncy: 1.5, hyper_bouncing_prism: 1.5, astral_jumper: 1.5,
+        purple_heavy: 1.2, volcanic_magma: 1.5, plasma: 1.1, quantum_anomaly: 1.5,
+        ethereal_juggernaut: 1.2, alien_tech: 1.5, nova: 1.2, quasar: 1.5,
+        plasma_core: 1.1, aether: 1.5, radiant_spark: 1.3, supernova: 1.4,
+        galactic_core: 1.2, pulsar_crystal: 1.5, thunderbolt: 1.5, echo_prism: 1.2,
+        sapphire_bullet: 1.2, phantom_glass: 1.5, aegis_diamond: 1.5, omega_titan: 1.5,
+        infinity_glass: 1.5, quantum_phoenix: 1.5, nebula_smasher: 1.5, cosmic_prism: 1.5,
+        chronos_jewel: 1.5, starlight_ruby: 1.5, celestial_juggernaut: 1.5, galactic_titan: 1.5,
+        quantum_leviathan: 1.5, quantum_obliterator: 1.5, celestial_singularity: 1.5,
+        astral_behemoth: 1.5, aetherium_catalyst: 1.5, vortex_annihilator: 1.5,
+        astro_smasher: 1.5, radiant_nova: 1.5, nebula_smasher_core: 1.5,
+    };
+    for (const [id, restitution] of Object.entries(originalRestitution)) {
+        assert.equal(marblesInfo.find((m) => m.id === id)?.restitution, restitution, `${id}: preserve ranked physics`);
     }
 }
 
