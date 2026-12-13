@@ -329,6 +329,7 @@ export class MapEditor {
     async playtest(options: { from?: MapVec3 | null; record?: boolean } = {}): Promise<void> {
         this.physicsPreview.remove();
         syncGoalsFromZones(this.map);
+        if (!await this.bakeColliders('playtest')) return;
         const payload = serializeMap(this.map);
         const result = validateMap(payload);
         if (!result.valid) {
@@ -355,6 +356,27 @@ export class MapEditor {
         this._setStatus(record
             ? 'Recording a solution — reach the goal, then press M'
             : 'Playtest running — press M to return to editor');
+    }
+
+    /**
+     * Bake (or re-bake) the collider of every model zone whose bake is missing
+     * or stale (collider-bake.ts), so the playtest, the autopilot and the
+     * server verifier collide with the same geometry. Returns false, and says
+     * why, when a zone can't be baked (e.g. mesh tools unavailable for
+     * `hulls`). The caller then stops.
+     */
+    async bakeColliders(action: 'playtest' | 'check' | 'publish'): Promise<boolean> {
+        // Lazy: the bake pass (and through it the mesh tools) loads only when the editor tests or publishes a map.
+        const { bakeMapColliders, describeBakeReport } = await import('./collider-bake.ts');
+        const report = await bakeMapColliders(this.map);
+        const message = describeBakeReport(report);
+        if (message) this._setStatus(message.text, message.error);
+        if (report.blocked.length || report.failed.length) {
+            this._setStatus(`Cannot ${action}: ${message?.text ?? 'collider bake failed'}`, true);
+            return false;
+        }
+        if (report.baked) await this.rebuildPreview();
+        return true;
     }
 
     /** "Playtest from here": the selected zone (or the last clicked point), 2 m up. */
@@ -403,6 +425,7 @@ export class MapEditor {
      */
     async checkWinnable(): Promise<AutopilotReport | null> {
         syncGoalsFromZones(this.map);
+        if (!await this.bakeColliders('check')) return null;
         const payload = serializeMap(this.map);
         const valid = validateMap(payload);
         if (!valid.valid) {
@@ -522,6 +545,7 @@ export class MapEditor {
      */
     async publishToCloud(): Promise<void> {
         syncGoalsFromZones(this.map);
+        if (!await this.bakeColliders('publish')) return;
         const payload = serializeMap(this.map);
         const result = validateMap(payload);
         if (!result.valid) {
@@ -599,7 +623,11 @@ export class MapEditor {
             this.activeStampId = stamp.id;
             this.tool = 'place';
             this._highlightStampButtons();
-            this._setStatus(`Imported ${file.name} — click canvas to place`);
+            const { loadMeshTools } = await import('../mesh-tools/mesh-tools.ts');
+            const tools = await loadMeshTools();
+            this._setStatus(tools
+                ? `Imported ${file.name} — click canvas to place (collider: auto, baked before playtest / publish)`
+                : `Imported ${file.name} — click canvas to place. Mesh tools unavailable: its collider will be a welded trimesh, not simplified`);
         } catch (err) {
             this._setStatus(`GLB import failed: ${errorMessage(err)}`, true);
         }

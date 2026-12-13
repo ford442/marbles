@@ -4,8 +4,8 @@
  * `buildHeadlessLevel` (Filament stubbed, Math.random seeded), plus the run
  * marble spawned exactly the way `MarbleRegistry._createMarbleBody` does.
  *
- * `worldFingerprint` hashes every collider (shape, pose, surface, sensor,
- * body type) in arena order. The browser records it in the input track and
+ * `worldFingerprint` hashes every collider (shape, including trimesh and
+ * convex-hull geometry, pose, surface, sensor, body type) in arena order. The browser records it in the input track and
  * the verifier compares it with its own build, so a client whose engine built
  * different geometry (e.g. a last-ulp `Math.sin` difference outside V8) is
  * rejected with a precise reason instead of a vague divergence.
@@ -102,6 +102,12 @@ class Fingerprint {
         for (let i = 0; i < 8; i++) this.byte(scratch.getUint8(i));
     }
 
+    /** Length, then every element (float32 vertices / uint32 indices widen exactly to float64). */
+    floats(values: ArrayLike<number>): void {
+        this.num(values.length);
+        for (let i = 0; i < values.length; i++) this.num(values[i] as number);
+    }
+
     vec(v: { x: number; y: number; z: number }): void {
         this.num(v.x);
         this.num(v.y);
@@ -126,6 +132,16 @@ export function worldFingerprint(world: RAPIER.World): [number, number] {
             const s = shape as RAPIER.Capsule;
             h.num(s.halfHeight);
             h.num(s.radius);
+        } else if (shape.type === RAPIER.ShapeType.TriMesh) {
+            // Model zones (baked colliders): the geometry and the edge flags.
+            const s = shape as RAPIER.TriMesh;
+            h.floats(s.vertices);
+            h.floats(s.indices);
+            h.num(s.flags ?? 0);
+        } else if (shape.type === RAPIER.ShapeType.ConvexPolyhedron) {
+            const s = shape as RAPIER.ConvexPolyhedron;
+            h.floats(s.vertices);
+            if (s.indices) h.floats(s.indices);
         }
         h.vec(c.translation());
         const q = c.rotation();

@@ -36,6 +36,8 @@ __pycache__/
 !/public/wasm/
 !/public/wasm/marble_physics.js
 !/public/wasm/marble_physics.wasm
+!/public/wasm/mesh_tools.js
+!/public/wasm/mesh_tools.wasm
 
 # IDE
 .vscode/settings.json

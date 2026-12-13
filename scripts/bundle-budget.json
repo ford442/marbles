@@ -53,6 +53,14 @@
       "reason": "the map editor is a lazy chunk (bootMapEditor import in init/core.ts)"
     },
     {
+      "pattern": "/src/mesh-tools/",
+      "reason": "mesh tools (weld, collider bake, mesh_tools WASM loader) are author-time; the editor and level:lab load them lazily"
+    },
+    {
+      "pattern": "/src/assets/(?:glb-mesh-parser|gltf-track-loader)\\.js$",
+      "reason": "GLB fetch/parse/render loads with the first model zone (model-zone.js); baked colliders need neither"
+    },
+    {
       "pattern": "/node_modules/ajv/",
       "reason": "full schema validation runs in CI and the editor only"
     },

@@ -18,7 +18,7 @@ export const TRACK_CATALOG: TrackCatalogEntry[] = [
         id: 'neon_showcase',
         label: 'Neon Showcase',
         model: 'tracks/neon_showcase.glb',
-        collider: 'trimesh',
+        collider: 'auto',
         materialPreset: 'neon',
         lod: [{ model: 'tracks/neon_showcase_lod1.glb', distance: 45 }],
     },
@@ -44,7 +44,7 @@ export function getTrackCatalog(): TrackCatalogEntry[] {
                 id,
                 label: id.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
                 model,
-                collider: 'trimesh',
+                collider: 'auto',
             });
         }
     } catch {

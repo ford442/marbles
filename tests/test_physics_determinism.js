@@ -3,7 +3,7 @@
  * worker backends must leave the Rapier world in the same state, bit for bit,
  * after every fixed step (`tests/support/physics-determinism.js`).
  *
- * Three checks:
+ * Four checks:
  *   1. main vs worker — SHA-256 of `world.takeSnapshot()` per step, at both
  *      tick rates the game uses (worker default 120 Hz, main thread 60 Hz).
  *   2. golden digest — the run's digest matches the one recorded in
@@ -11,6 +11,10 @@
  *      tree means this machine / runtime computed different bits from the
  *      one that recorded it, i.e. cross-machine determinism is broken.
  *   3. controls — a repeat run agrees, and a different seed does not.
+ *   4. baked model colliders (`tests/support/baked-determinism.js`):
+ *      neon_showcase's shipped `bakedCollider` plus a convex-hull bake,
+ *      stepped on main, worker and the verifier's headless world, must give
+ *      the same body states every step and the recorded `baked` digest.
  *
  * After a deliberate change (Rapier upgrade, scenario edit) re-record with
  *   node --experimental-strip-types tests/test_physics_determinism.js --update
@@ -23,6 +27,7 @@ import {
     DEFAULT_SEED, DEFAULT_STEPS, bodyStateBytes, createMainHarness, createWorkerHarness,
     buildScenario, runBothBackends, runScenario,
 } from './support/physics-determinism.js';
+import { BAKED_STEPS, runBakedScenario } from './support/baked-determinism.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/physics-determinism.json', import.meta.url));
 const UPDATE = process.argv.includes('--update');
@@ -96,8 +101,30 @@ for (const hz of RATES) {
     assert.ok(contacts, 'bodies are in contact (the solver is covered)');
 }
 
+// ── Baked model colliders: main == worker == verifier ────────────────────────
+const baked = {};
+{
+    const runs = {
+        main: await runBakedScenario('main'),
+        worker: await runBakedScenario('worker'),
+        verifier: await runBakedScenario('verifier'),
+    };
+    for (const path of ['worker', 'verifier']) {
+        const at = runs.main.states.findIndex((h, s) => h !== runs[path].states[s]);
+        assert.equal(at, -1, `baked colliders: main and ${path} body states diverge at step ${at}`);
+    }
+    const snapAt = runs.main.snaps.findIndex((h, s) => h !== runs.worker.snaps[s]);
+    assert.equal(snapAt, -1, `baked colliders: main and worker snapshots diverge at step ${snapAt}`);
+    for (const [path, run] of Object.entries(runs)) {
+        assert.ok(run.touched.has(RAPIER.ShapeType.TriMesh), `${path}: marbles touch the baked trimesh`);
+        assert.ok(run.touched.has(RAPIER.ShapeType.ConvexPolyhedron), `${path}: marbles touch the baked hull`);
+        assert.ok(run.early.every((p) => p.y > 0), `${path}: after 1 s every marble still rests on a baked collider (none fell through)`);
+    }
+    baked.neon_showcase = runs.main.digest;
+}
+
 // ── Golden digest: same build ⇒ same bits on every machine ───────────────────
-const recorded = { rapier: RAPIER.version(), seed: DEFAULT_SEED, steps: DEFAULT_STEPS, digests };
+const recorded = { rapier: RAPIER.version(), seed: DEFAULT_SEED, steps: DEFAULT_STEPS, digests, bakedSteps: BAKED_STEPS, baked };
 if (UPDATE) {
     fs.writeFileSync(FIXTURE, `${JSON.stringify(recorded, null, 2)}\n`);
     console.log(`Recorded ${FIXTURE}`);
@@ -106,6 +133,12 @@ if (UPDATE) {
     const rerecord = 're-record with: node --experimental-strip-types tests/test_physics_determinism.js --update';
     assert.equal(golden.rapier, recorded.rapier, `golden digests were recorded on Rapier ${golden.rapier}; ${rerecord}`);
     assert.deepEqual({ seed: golden.seed, steps: golden.steps }, { seed: recorded.seed, steps: recorded.steps }, `scenario parameters changed; ${rerecord}`);
+    assert.equal(golden.bakedSteps, BAKED_STEPS, `baked scenario length changed; ${rerecord}`);
+    assert.equal(
+        baked.neon_showcase, golden.baked?.neon_showcase,
+        `baked colliders: this run's digest differs from the recorded one (a re-bake of neon_showcase or a change in `
+        + `baked-collider.ts changes it on purpose; otherwise this machine simulates different bits); ${rerecord}`,
+    );
     for (const hz of RATES) {
         assert.equal(
             digests[hz], golden.digests[hz],
@@ -115,4 +148,5 @@ if (UPDATE) {
     }
 }
 
-console.log(`Physics determinism: main == worker for ${DEFAULT_STEPS} steps at ${RATES.join(' and ')} Hz (Rapier ${RAPIER.version()})`);
+console.log(`Physics determinism: main == worker for ${DEFAULT_STEPS} steps at ${RATES.join(' and ')} Hz; `
+    + `baked colliders main == worker == verifier for ${BAKED_STEPS} steps (Rapier ${RAPIER.version()})`);

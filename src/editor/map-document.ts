@@ -150,6 +150,8 @@ export function serializeZone(z: NormalizedZoneDefinition): NormalizedZoneDefini
     if (z.rotY !== undefined) zone.rotY = z.rotY;
     if (z.model) zone.model = z.model;
     if (z.collider) zone.collider = z.collider;
+    if (z.collisionMesh) zone.collisionMesh = z.collisionMesh;
+    if (z.bakedCollider) zone.bakedCollider = structuredClone(z.bakedCollider);
     if (z.scale !== undefined) zone.scale = z.scale;
     if (z.materialPreset) zone.materialPreset = z.materialPreset;
     if (z.lod) zone.lod = z.lod.map((l) => ({ model: l.model, distance: l.distance }));

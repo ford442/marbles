@@ -4,8 +4,8 @@
  * Hooks into the render sync loop; physics colliders stay on the highest-detail mesh.
  */
 
-/** @typedef {import('./gltf-track-loader.js').TrackModelEntry} TrackModelEntry */
-/** @typedef {import('./gltf-track-loader.js').TrackRenderGroup} TrackRenderGroup */
+/** @typedef {import('./model-zone.js').TrackModelEntry} TrackModelEntry */
+/** @typedef {import('./model-zone.js').TrackRenderGroup} TrackRenderGroup */
 
 /**
  * Game members the LOD manager reads. `_cameraState` is written by the camera

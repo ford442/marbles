@@ -78,6 +78,31 @@ Movers and spinners are posed from **simulated time** (`ZoneScope.time`, advance
 
 `npm run validate:assets` first runs `node scripts/sync-zone-handlers.cjs --check`. That fails if `assets/schemas/zone-handlers.json` (generated from the registry's `ZONE_TYPES`) is stale.
 
+## Model zone colliders
+
+A `model` zone (a GLB track: hero courses, editor GLB imports) used to collide with one Rapier trimesh built from its render mesh at load. Exported render meshes are triangle soups, so marbles caught on the seams (contact normals tilted off a flat face), and the browser and the headless world disagreed (the headless world never fetches the GLB). Colliders are now processed when the map is **authored** and stored in it:
+
+| Field | Meaning |
+|---|---|
+| `collider` | `trimesh`, `hulls`, `auto` (default for imports), `convexHull` or `none` |
+| `collisionMesh` | Name of the GLB node to collide with. Otherwise nodes named `*_col` are used if any exist. Collision-only nodes are hidden in game. |
+| `bakedCollider` | The bake: `kind` `trimesh` (`vertices`, `indices`, Rapier `flags`) or `hulls` (point lists), plus a `source` block (GLB FNV-1a 64 hash, scale, collider, nodes, tool versions, parameters). |
+
+`auto` resolves to: the authored collision node (welded, not simplified) if there is one; a convex decomposition (V-HACD, `hulls`) for a `kinematic` zone; otherwise a welded (1e-4 m) and simplified (meshoptimizer, 5e-4 relative error, borders locked) trimesh. A trimesh whose welded mesh is closed and manifold has its winding fixed (consistent, outward) and gets Rapier's one-sided internal-edge fix (`FIX_INTERNAL_EDGES`). Open or non-manifold meshes get the two-sided variant, so back faces still collide.
+
+Baking (`src/mesh-tools/bake.ts`) runs in:
+
+- **`npm run level:lab -- map.json --bake [--write]`**: reports a missing or stale bake, bakes it, and with `--write` splices `bakedCollider` into the file, leaving the rest of the file unchanged.
+- **The editor**, before playtest, check winnable and publish (`src/editor/collider-bake.ts`). A current bake is not redone.
+
+Both need `public/wasm/mesh_tools.wasm` for `simplify` and `convexDecompose` (`wasm/README.md` → "mesh_tools"). Without it, `trimesh`/`auto` bake welded-only (JS weld) and `hulls` cannot bake ("mesh tools unavailable").
+
+At load (`src/assets/model-zone.js`), a baked zone builds its colliders synchronously before anything else, in every build. The headless world never fetches the GLB: a baked zone gets the bake, and an unbaked one gets the box fallback, the same in the browser and in Node. The browser then lazy-loads `gltf-track-loader.js` (fetch, parse, render). An **unbaked** zone still derives a welded, edge-fixed trimesh from the GLB there, but `level:lab` flags it, and `tests/test_model_collider_acceptance.js` fails for any shipped map whose model zone lacks a current bake.
+
+`npm run level:lab -- map.json --catch [--seconds 60]` counts **wall-catch events**: steps where a marble's contact normal on a model trimesh is more than 5° off the touched face, though every triangle within 2 cm of the contact point is coplanar. It drives a weaving autopilot (`src/game/headless/wall-catch.js`). `node --experimental-strip-types --no-warnings scripts/bench-model-colliders.mjs` compares raw and baked colliders (catches and step time) for `neon_showcase` and a dense tessellated triangle soup.
+
+Not implemented: a sidecar `.col.bin` (bakes are inline JSON, so they are small for simplified meshes); kinematic model zones don't move (`kinematic` only steers `auto` to hulls).
+
 ## Completability harness
 
 `tests/levels/` runs in `npm test`. It builds each level's **real zone code** into a real Rapier world with Filament stubbed out (`src/game/headless/headless-level.js`) and steps it at the fixed 60 Hz step.
@@ -107,6 +132,8 @@ npm run level:lab -- assets/maps/my_map.json --greedy        # try straight-at-t
 npm run level:lab -- assets/maps/my_map.json \
     --waypoints '[[0,40],[9,46],{"at":[9,62],"speed":6},[0,70]]' --speed 9 --yaw-step 10
 npm run level:lab -- --dev some_dev_level                    # a DEV_LEVELS entry
+npm run level:lab -- assets/maps/my_map.json --bake --write  # bake model-zone colliders into the map
+npm run level:lab -- assets/maps/my_map.json --catch         # wall-catch events on model trimeshes
 ```
 
 `--waypoints` drives a velocity-controlled autopilot. It uses only player inputs: aim yaw, forward, and ground jumps (with `jumpCharge`). It goes through the waypoints (`[x, z]` or `[x, y, z]`; optional `speed`, `jump`, `radius`), then to the goal centre. On success it prints a ready-to-paste `"solution"` block. Set `medals.parTime` near the solution time and `"tolerance": 0.35`.
@@ -143,7 +170,7 @@ When a JS zone is ported, delete its `src/zones/*.js` file, its `FACTORY_ZONES` 
 
 ## Bundle budget
 
-`BUNDLE_STATS=1 npx vite build && npm run check:bundle` checks the entry chunk, browser and worker Rapier glue, the shared external WASM asset, and worker entry/simulation chunks against `scripts/bundle-budget.json`. The main chunk forbids zone files, `levels.ts`, editor modules other than `mode.js`, ajv, and Rapier. `BUNDLE_STATS=html` writes a treemap to `dist/bundle-stats.html`.
+`BUNDLE_STATS=1 npx vite build && npm run check:bundle` checks the entry chunk, browser and worker Rapier glue, the shared external WASM asset, and worker entry/simulation chunks against `scripts/bundle-budget.json`. The main chunk forbids zone files, `levels.ts`, editor modules other than `mode.js`, ajv, Rapier, `src/mesh-tools/`, and the GLB parser/loader (only `model-zone.js` and `baked-collider.ts` are in the entry). `BUNDLE_STATS=html` writes a treemap to `dist/bundle-stats.html`.
 
 ## Related docs
 

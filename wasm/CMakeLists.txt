@@ -126,3 +126,71 @@ else()
     # Native / testing build: same float semantics as the WASM Release build.
     target_compile_options(marble_physics PRIVATE -O3 -fno-math-errno -fno-trapping-math -ffp-contract=off)
 endif()
+
+# ==================== mesh_tools (author-time only) ====================
+# meshoptimizer + V-HACD behind Embind, for the map editor and level:lab only.
+# It is never imported by the game runtime, so it costs the runtime bundle
+# nothing. Vendored sources and pins: third_party/PINS.md.
+set(MESHOPT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/meshoptimizer/src)
+set(VHACD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vhacd/include)
+
+add_library(mesh_tools_vendor STATIC
+    ${MESHOPT_DIR}/allocator.cpp
+    ${MESHOPT_DIR}/indexgenerator.cpp
+    ${MESHOPT_DIR}/simplifier.cpp
+    ${MESHOPT_DIR}/vcacheoptimizer.cpp
+    ${MESHOPT_DIR}/overdrawoptimizer.cpp
+    ${MESHOPT_DIR}/vfetchoptimizer.cpp
+    vhacd_impl.cpp
+)
+target_include_directories(mesh_tools_vendor SYSTEM PUBLIC ${MESHOPT_DIR} ${VHACD_DIR})
+# Single-threaded V-HACD in every TU that sees the header (it shapes the declarations too).
+target_compile_definitions(mesh_tools_vendor PUBLIC VHACD_DISABLE_THREADING=1)
+# Same float rules as marble_physics; upstream code is built warning-free (-w), not -Werror.
+target_compile_options(mesh_tools_vendor PRIVATE -w -O3 -fno-math-errno -fno-trapping-math -ffp-contract=off)
+
+add_executable(mesh_tools mesh_tools.cpp)
+set_target_properties(mesh_tools PROPERTIES SUFFIX ".js")
+target_link_libraries(mesh_tools PRIVATE mesh_tools_vendor)
+
+if(EMSCRIPTEN)
+    # Debug: ASan covers the vendored code too (V-HACD's voxeliser and hull
+    # merging are where an out-of-bounds bug would hide).
+    target_compile_options(mesh_tools_vendor PRIVATE -msimd128 -fno-exceptions $<$<CONFIG:Debug>:-g -fsanitize=address>)
+    target_compile_options(mesh_tools PRIVATE
+        -msimd128
+        -fvisibility=hidden
+        $<$<CONFIG:Release>:-O3 -fno-math-errno -fno-trapping-math -ffp-contract=off -fno-exceptions>
+        $<$<CONFIG:Debug>:-O0 -g -fsanitize=address>
+        -Wall -Wextra -Wpedantic -Wshadow -Wdouble-promotion
+        -Wimplicit-fallthrough -Wnull-dereference -Wundef
+        -Werror
+    )
+    target_link_options(mesh_tools PRIVATE
+        -msimd128
+        -sSTRICT=1
+        --bind
+        -lembind
+        -sMODULARIZE=1
+        --no-entry
+        -sEXPORT_NAME="MeshToolsModule"
+        -sEXPORT_ES6=1
+        -sINCOMING_MODULE_JS_API=['locateFile','wasmBinary']
+        # web,worker for the editor; node for level:lab and the parity tests.
+        -sENVIRONMENT=web,worker,node
+        # V-HACD voxelises the mesh: memory scales with `resolution`. 16 MB
+        # start (64 MB under ASan, whose shadow memory needs room), 1 GB
+        # ceiling (resolution is clamped in mesh_tools.cpp).
+        -sALLOW_MEMORY_GROWTH=1
+        $<$<CONFIG:Release>:-sINITIAL_MEMORY=16777216>
+        $<$<CONFIG:Debug>:-sINITIAL_MEMORY=67108864>
+        -sMAXIMUM_MEMORY=1073741824
+        -sFILESYSTEM=0
+        -sSUPPORT_LONGJMP=0
+        -sWASM_BIGINT=1
+        $<$<CONFIG:Release>:-O3 -sDISABLE_EXCEPTION_CATCHING=1 -sASSERTIONS=0 --closure 1>
+        $<$<CONFIG:Debug>:-fsanitize=address -sASSERTIONS=2>
+    )
+else()
+    target_compile_options(mesh_tools PRIVATE -O3 -fno-math-errno -fno-trapping-math -ffp-contract=off)
+endif()

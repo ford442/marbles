@@ -15,6 +15,7 @@ Given the **same build, the same fixed step, and the same inputs applied on the 
 | This machine vs the machine that recorded the fixture | same test, `tests/fixtures/physics-determinism.json` | run digest equal (CI runs it on every push) |
 | Node (headless sim) vs Chromium page vs Chromium Web Worker | `npm run test:e2e:determinism` | same digests as the fixture |
 | A repeat run / a different seed | same test (controls) | equal / different |
+| Baked model-zone colliders (`neon_showcase`'s baked trimesh + a baked convex hull): main-thread vs worker vs the server verifier's world (`buildRunWorld`) | same test, section 4 (`tests/support/baked-determinism.js`) | marble states equal on each of 600 steps at 60 Hz, snapshots equal main vs worker, digest equal to `baked.neon_showcase` in the fixture |
 
 The scenario (`tests/support/physics-determinism.js`) is built through the game-facing API on both backends: fixed geometry including a trimesh and a sensor, a kinematic platform, marbles with CCD, damping and gravity-scale variety, a stack that goes to sleep, projectiles spawned and removed at run time, impulses, torques, teleports, and raycasts whose hits feed back into the inputs.
 
@@ -54,6 +55,8 @@ Scene queries read the broad-phase BVH, which only `world.step()` rebuilds; `Wor
 - A fast body no longer tunnels through a thin **fixed** wall without CCD. It still tunnels through a thin **dynamic** body, so missiles keep CCD.
 - Every recorded level `solution` is an open-loop input track and diverges under any solver change. The 40 that stopped replaying were re-recorded; medals are unchanged.
 - The WASM is 3.1 MB (1.5 MB in 0.13.1). See the bundle section of [PERFORMANCE_BASELINE.md](../PERFORMANCE_BASELINE.md).
+
+Model zones (GLB tracks) collide with a **baked** collider stored in the map (`bakedCollider`). The headless world, and so the ranked run and the server verifier, never fetch the GLB or run V-HACD, so the colliders are the same bytes everywhere. `worldFingerprint` hashes trimesh vertices, indices and flags and convex hull points, so a stale or different bake is a `world-mismatch`. See [level-pipeline.md](./level-pipeline.md) → "Model zone colliders".
 
 ## Re-recording after a deliberate change
 
