@@ -1,6 +1,6 @@
 // @ts-check
 import RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 
 /** @typedef {import('../types/zone-host.ts').ZoneBuildHost} ZoneBuildHost */
 /** @typedef {import('../types/geometry.ts').Vec3} Vec3 */

@@ -1,4 +1,4 @@
-import { audio } from '../../audio.js';
+import { audio } from '../../audio/audio-engine.ts';
 import type { Vec3 } from '../../types/geometry.ts';
 import type { EngineContext } from '../../types/engine-context.ts';
 import type { FrameState } from '../../types/frame-host.ts';

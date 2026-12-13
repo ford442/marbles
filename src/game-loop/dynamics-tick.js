@@ -1,7 +1,7 @@
 // @ts-check
 /** @typedef {import('../types/frame-host.ts').FrameHost} FrameHost */
 import RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { quaternionToMat4, quatFromEuler } from '../math.ts';
 import { getLevel } from '../levels/catalog.js';
 import { setPrimitiveTransform } from '../zone-setup/primitive-host.js';

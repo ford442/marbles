@@ -1,6 +1,6 @@
 // @ts-check
 import RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../../audio.js';
+import { audio } from '../../audio/audio-engine.ts';
 import { marblesInfo } from '../../marbles_data.js';
 import {
     createMarbleMaterialInstance,

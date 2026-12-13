@@ -6,7 +6,7 @@
  * AbilitySystem before they run.
  */
 import RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 
 /** @param {import('./hook-host.ts').GravityFlipHost} game */
 export function toggleGravityFlip(game) {

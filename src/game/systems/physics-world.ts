@@ -3,7 +3,7 @@ import { quatFromEuler, type Quat, type Vec3 } from '../../math.ts';
 import { scaledTransform } from '../../game-loop/helpers.ts';
 import type { FilamentHandle, FilamentModule } from '../../types/filament.ts';
 import type { PhysicsState } from '../../types/game-state.ts';
-import { audio } from '../../audio.js';
+import { audio } from '../../audio/audio-engine.ts';
 import { applyFullPreset } from '../../material-system.ts';
 import { CUBE_VERTICES, CUBE_INDICES } from '../../cube-geometry.ts';
 import { DEFAULT_FIXED_STEP } from './fixed-step-clock.ts';

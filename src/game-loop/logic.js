@@ -1,6 +1,6 @@
 // @ts-check
 /** @typedef {import('../types/frame-host.ts').FrameHost} FrameHost */
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { quaternionToMat4 } from '../math.ts';
 import { tickLevelBehaviors } from '../game/level-behaviors/index.js';
 import { applyRepelPulse } from './repel-pulse.ts';

@@ -2,7 +2,7 @@
 import { getLevel } from '../levels/catalog.js';
 import { preloadZoneModules } from '../zone-setup/registry.js';
 import { runWebGPUStressBurst } from '../webgpu/index.js';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { loadLevelBehaviors } from '../game/level-behaviors/index.js';
 import { activatePhysicsBackendForLevel } from '../game/systems/physics-backend.ts';
 import { requireElement } from '../ui/dom.ts';

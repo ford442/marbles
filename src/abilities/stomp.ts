@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import type { InputSystem } from '../game/systems/input-system.ts';
 import type { EngineContext } from '../types/engine-context.ts';
 import type { FrameState } from '../types/frame-host.ts';

@@ -10,13 +10,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Build & Development
 ```bash
-npm install              # Install dependencies
+npm ci                   # Install dependencies exactly as locked
+npm run doctor           # Check node_modules vs lockfile, Node, emsdk pin, WASM + Filament artifacts
 npm run dev              # Start Vite dev server (http://localhost:5173)
 npm run build            # Build for production
 npm run preview          # Preview production build
 npm run build:wasm       # (optional) Compile the C++ WASM modules (marble_physics + author-time mesh_tools)
 npm run build:materials  # Recompile Filament materials with the pinned matc (downloads it on first use)
 ```
+
+`predev` and `pretypecheck` run `scripts/doctor.mjs --deps`, so a stale `node_modules` fails with an actionable `npm ci` hint instead of a missing-module error.
 
 The dev server runs on port 5173 with CORS headers pre-configured for WebGL and SharedArrayBuffer.
 

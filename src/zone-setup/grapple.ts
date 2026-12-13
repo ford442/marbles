@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { getMarblePhysics } from '../wasm-bridge.js';
 import { applyAcceleration, applyVelocityChange } from '../game/systems/body-impulse.ts';
 import type { GameLogicTricks } from '../game-logic/tricks.ts';

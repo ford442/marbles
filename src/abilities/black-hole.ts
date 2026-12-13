@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import type { AbilityHost } from '../game/systems/ability-system.ts';
 import type { EngineContext } from '../types/engine-context.ts';
 import type { FrameState } from '../types/frame-host.ts';
