@@ -26,6 +26,7 @@ import {
     zoneAnchor,
     cmdPlaceZone,
     cmdReplaceMap,
+    cmdStampZones,
     cmdRotateZones,
     cmdSetSpawn,
     cmdUpdateMapMeta,
@@ -452,6 +453,46 @@ export class MapEditor {
             };
         }
         return report;
+    }
+
+    /**
+     * "Generate section": with exactly two zones selected (first = where the
+     * section starts, second = where it must land), stamp a seeded chain of
+     * grammar segments between them as one undoable step. Pure generator
+     * (`levels/procgen/section.ts`, loaded on demand); run "Check winnable"
+     * from the first anchor to drive it.
+     */
+    async generateSection(): Promise<boolean> {
+        const [aIdx, bIdx] = this.selectedIndices;
+        if (this.selectedIndices.length !== 2 || aIdx === undefined || bIdx === undefined) {
+            this._setStatus('Generate section: select two track zones with the Select tool (start first, then end)', true);
+            return false;
+        }
+        const { generateSection, sectionAnchor } = await import('../levels/procgen/section.ts');
+        const from = sectionAnchor(this.map.zones[aIdx] as never, 'exit');
+        const to = sectionAnchor(this.map.zones[bIdx] as never, 'entry');
+        if (!from || !to) {
+            this._setStatus('Generate section: both selected zones must be ramps or boxes', true);
+            return false;
+        }
+        const seedInput = document.getElementById('editor-gen-seed') as HTMLInputElement | null;
+        const diffInput = document.getElementById('editor-gen-difficulty') as HTMLSelectElement | null;
+        const seed = Math.max(0, Math.floor(Number(seedInput?.value ?? 1))) || 0;
+        const difficulty = Number(diffInput?.value ?? 3) || 3;
+        const result = generateSection({ from, to, seed, difficulty });
+        if (!result.ok) {
+            this._setStatus(`Generate section: ${result.problems[0] ?? 'no section fits'}`, true);
+            return false;
+        }
+        this._execute(cmdStampZones(this.map, result.zones as never, 'Generate section'));
+        const first = this.map.zones.length - result.zones.length;
+        this.selectedIndices = Array.from({ length: result.zones.length }, (_, i) => first + i);
+        if (seedInput) seedInput.value = String(seed + 1);
+        await this.rebuildPreview();
+        this._syncUi();
+        const kinds = result.specs.map((sp) => sp.kind).join(' → ') || 'direct ramp';
+        this._setStatus(`Generated section (seed ${seed}, difficulty ${difficulty}): ${kinds}. Undo with Ctrl+Z; use Check winnable to drive it.`);
+        return true;
     }
 
     _renderAutopilotReport(report: AutopilotReport, where: string): void {
@@ -908,6 +949,7 @@ export class MapEditor {
         document.getElementById('editor-playtest-here')?.addEventListener('click', () => this.playtestFromHere());
         document.getElementById('editor-record-solution')?.addEventListener('click', () => this.playtest({ record: true }));
         document.getElementById('editor-check-winnable')?.addEventListener('click', () => void this.checkWinnable());
+        document.getElementById('editor-generate-section')?.addEventListener('click', () => void this.generateSection());
         document.getElementById('editor-exit')?.addEventListener('click', () => {
             window.location.search = '';
         });

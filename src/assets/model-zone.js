@@ -6,7 +6,7 @@
  * rendering the GLB live in gltf-track-loader.js, which is imported lazily
  * by the first model zone the browser loads.
  */
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { resolveAssetModelPath } from './model-paths.js';
 import { createBakedColliders } from './baked-collider.ts';
 

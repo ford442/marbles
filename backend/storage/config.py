@@ -61,6 +61,7 @@ if _extra_cors:
 # main.py's lifespan calls get_settings().
 
 DEFAULT_VERIFIER_SCRIPT = REPO_ROOT / "server" / "ghost-verifier.mjs"
+DEFAULT_GENERATOR_SCRIPT = REPO_ROOT / "server" / "generate-course.mjs"
 
 _RATE_PERIODS = {
     "s": 1, "sec": 1, "second": 1, "seconds": 1,
@@ -131,6 +132,9 @@ class Settings:
     verifier_cmd: Tuple[str, ...]
     verifier_timeout_s: float
     verifier_concurrency: int
+    daily_salt: Optional[str]
+    generator_cmd: Tuple[str, ...]
+    generator_timeout_s: float
     run_max_bytes: int
     workshop_max_bytes: int
     ghost_max_bytes: int
@@ -154,6 +158,11 @@ class Settings:
             "node", "--experimental-strip-types", "--no-warnings", str(DEFAULT_VERIFIER_SCRIPT),
         )
 
+        gen_env = os.environ.get("MARBLES_GENERATOR_CMD", "").strip()
+        generator_cmd = tuple(shlex.split(gen_env)) if gen_env else (
+            "node", "--experimental-strip-types", "--no-warnings", str(DEFAULT_GENERATOR_SCRIPT),
+        )
+
         rate_limits = {
             key: parse_rate(os.environ.get(env_name, default))
             for key, (env_name, default) in RATE_LIMIT_DEFAULTS.items()
@@ -168,6 +177,9 @@ class Settings:
             verifier_cmd=verifier_cmd,
             verifier_timeout_s=_env_float("MARBLES_VERIFIER_TIMEOUT_S", 30.0),
             verifier_concurrency=_env_int("MARBLES_VERIFIER_CONCURRENCY", 2, minimum=1),
+            daily_salt=os.environ.get("MARBLES_DAILY_SALT") or None,
+            generator_cmd=generator_cmd,
+            generator_timeout_s=_env_float("MARBLES_GENERATOR_TIMEOUT_S", 120.0),
             run_max_bytes=_env_int("MARBLES_RUN_MAX_BYTES", 65536, minimum=1),
             workshop_max_bytes=_env_int("MARBLES_WORKSHOP_MAX_BYTES", 2097152, minimum=1),
             ghost_max_bytes=_env_int("MARBLES_GHOST_MAX_BYTES", 163840, minimum=1),

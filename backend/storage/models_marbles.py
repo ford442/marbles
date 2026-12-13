@@ -348,6 +348,19 @@ class WorkshopMapRecord(BaseModel):
         return f"{WORKSHOP_LEVEL_PREFIX}{self.id}"
 
 
+class DailyCourseResponse(BaseModel):
+    """GET /v1/marbles/daily: the day's server-generated course, served as a workshop map."""
+    date: str                              # UTC YYYY-MM-DD
+    mapId: str                             # workshop map id (UUID): GET /workshop/{mapId}
+    levelId: str                           # workshop:{mapId}: the key of its own leaderboard
+    title: str
+    difficulty: str
+    mapHash: str
+    verifiedTimeSec: float
+    verifiedSteps: int
+    shareUrl: str
+
+
 class WorkshopListItem(BaseModel):
     """Row of marbles/workshop/index/approved.json and of GET /workshop."""
     id: str

@@ -29,6 +29,7 @@ Normal play (`/`) is unchanged when the `editor` query param is absent.
 | Playtest | **Playtest** — hot-loads into game loop; **M** returns to editor (restores camera + selection) |
 | Playtest from here | **Playtest from here** — same, starting 2 m above the selected zone (or the last clicked point) |
 | Check winnable | **Check winnable** — static checks, the no-input smoke and the greedy autopilot from `level-lab`, in a Web Worker; from the selection (Select tool) or the spawn. From the spawn, a finished route becomes the publish solution |
+| Generate section | Select two ramps/boxes (start, then end), pick difficulty + seed, **Generate section** — stamps a seeded chain of grammar segments between them as one undo step (`levels/procgen/section.ts`); see [procgen](procgen.md) |
 | Record solution | **Record solution** — a ranked playtest (abilities off); reaching the goal records its input track as the publish solution |
 | Publish | **Publish to Cloud** — sends the map with a solution matching its current geometry (recorded, else the autopilot's); the server replays it before queueing the map for moderation; the `?map=workshop:<id>` link is copied |
 

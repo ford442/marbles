@@ -16,6 +16,7 @@ npm run dev              # Start Vite dev server (http://localhost:5173)
 npm run build            # Build for production
 npm run preview          # Preview production build
 npm run build:wasm       # (optional) Compile the C++ WASM modules (marble_physics + author-time mesh_tools)
+npm run level:gen -- --seed 42 --difficulty 3   # Generate a seeded, autopilot-validated v2 map into generated/
 npm run build:materials  # Recompile Filament materials with the pinned matc (downloads it on first use)
 ```
 
@@ -68,6 +69,12 @@ Phase B subsystems (`PhysicsWorld`, `InputSystem`, `MarbleRegistry`, `AbilitySys
 - Runs upload an `m3i1:` input track to `POST /v1/marbles/runs`; the server replays it and only verified runs (with server-generated `m3g1:` ghosts) reach leaderboards
 - `?map=workshop:<id>` opens published maps; the editor publishes only with a verified solution; uploads go through a moderation queue
 - See `docs/architecture/ghost-racing.md` and `backend/README.md`
+
+**Procedural courses** (`src/levels/procgen/`, `server/generate-course.mjs`, `backend/storage/services/daily.py`)
+- Pure TS (no DOM, never `Math.random`/`Math.sin`): `(seed, difficulty)` → a plain v2 map with a recorded `solution`, validated by `level-lab` checks + autopilot with per-segment repair (≤3 passes). Same seed ⇒ byte-identical JSON in Node and Chromium
+- `?map=gen:<d>:<seed>` plays one locally (unranked); `?map=daily` asks the server, which derives the seed from date + `MARBLES_DAILY_SALT`, generates and verifies once, and serves it as a workshop map — the client never generates ranked dailies
+- Editor "Generate section" stamps a segment chain between two selected anchors (`procgen/section.ts`)
+- See `docs/architecture/procgen.md`
 
 **Zones & Initialization**
 - `zone-setup/` - Zone loading and setup
@@ -232,6 +239,7 @@ Special abilities use internal cooldown tracking:
 - Unit tests in `tests/` and the headless level completability harness in `tests/levels/` (both run by `npm test`); Playwright e2e in `tests/e2e/`
 - Backend: `python -m pytest backend/tests tests/test_marbles_api.py -q` (fake verifier; `MARBLES_TEST_REAL_VERIFIER=1` for the real one)
 - Ranked determinism (browser ↔ server): `BASE_URL=http://localhost:5173/marbles/ node --experimental-strip-types --no-warnings tests/e2e/ranked-run.mjs` with `npm run dev` running; `tests/e2e/workshop-fullstack.mjs` also needs the API (`API_URL`)
+- Procgen: `tests/test_procgen*.js`, `tests/levels/test_procgen*.js` (200 seeds × 5 difficulties; `PROCGEN_SEEDS=N` to shorten), `npm run test:e2e:procgen` (Node vs Chromium byte-equality; set `CHROMIUM_PATH` if Playwright's browser isn't installed)
 - `npm run level:lab -- <map.json>` debugs one map headlessly (static checks, smoke, solution replay, autopilot)
 - Check browser console for physics logs and rendering errors
 

@@ -1,5 +1,5 @@
 // @ts-check
-import { destroyLoadedTrackModels } from '../assets/gltf-track-loader.js';
+import { destroyLoadedTrackModels } from '../assets/model-zone.js';
 import { audio } from '../audio/audio-engine.ts';
 import { unloadLevelBehaviors } from '../game/level-behaviors/index.js';
 import { clearRemoteAbilityFx } from '../game/network/ability-sync.ts';

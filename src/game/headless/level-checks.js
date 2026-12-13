@@ -371,6 +371,9 @@ export function autopilotSolve(game, level, { waypoints = [], maxSteps = 3600, m
     let lastJump = -1000;
     let reached = false;
     let steps = 0;
+    // Where the marble was last on the ground, and the route leg it was heading for then.
+    let lastGroundedLeg = 0;
+    let lastGroundedStep = 0;
 
     stepHeadless(game, maxSteps, {
         beforeStep: (_g, i) => {
@@ -397,6 +400,7 @@ export function autopilotSolve(game, level, { waypoints = [], maxSteps = 3600, m
             const keys = thrusting ? ['forward'] : [];
 
             const grounded = isGrounded(game, marble);
+            if (grounded) { lastGroundedLeg = leg; lastGroundedStep = i; }
             let charge = /** @type {number | null} */ (null);
             if (pendingJump != null && grounded) { charge = pendingJump; pendingJump = null; }
             if (charge == null && grounded && i - lastJump > 45) {
@@ -434,7 +438,7 @@ export function autopilotSolve(game, level, { waypoints = [], maxSteps = 3600, m
             return p.y < KILL_PLANE_Y || !isFiniteVec(p);
         },
     });
-    return { reached, timeSec: steps * DEFAULT_FIXED_STEP, inputs: reached ? inputs : [], final: rb.translation(), leg };
+    return { reached, timeSec: steps * DEFAULT_FIXED_STEP, inputs: reached ? inputs : [], final: rb.translation(), leg, lastGroundedLeg, lastGroundedStep };
 }
 
 /**
