@@ -71,7 +71,7 @@ marbles/
 │   ├── levels.ts           # Dev-only level definitions (?devLevels=1)
 │   ├── types/              # Shared host / engine / map types; generated/ = schema types
 │   ├── rendering/, webgpu/, gpu-chores/  # Rendering, WebGPU probe + particles, GPU jobs
-│   ├── audio.js, audio/    # Audio system with spatial sounds
+│   ├── audio/        # Audio system with spatial sounds
 │   ├── hud-manager.ts      # HUD rendering and state display
 │   ├── material-system.ts, material-presets.ts  # Material management
 │   ├── math.ts             # quaternionToMat4 helper

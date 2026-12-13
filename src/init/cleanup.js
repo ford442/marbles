@@ -1,6 +1,6 @@
 // @ts-check
 import { destroyLoadedTrackModels } from '../assets/gltf-track-loader.js';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { unloadLevelBehaviors } from '../game/level-behaviors/index.js';
 import { clearRemoteAbilityFx } from '../game/network/ability-sync.ts';
 import { resetDesyncIndicator } from '../game/network/desync-indicator.ts';

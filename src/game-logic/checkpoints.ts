@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import type { EngineContext } from '../types/engine-context.ts';
 import type { FrameState } from '../types/frame-host.ts';
 import type { MarbleObject } from '../types/game-state.ts';

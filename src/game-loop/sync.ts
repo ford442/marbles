@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { quaternionToMat4, quatFromEuler } from '../math.ts';
 import {
     shouldUpdateParticle,

@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { applyVelocityChange } from '../game/systems/body-impulse.ts';
 import type { AbilityHost } from '../game/systems/ability-system.ts';
 import type { FrameExtras, FrameState } from '../types/frame-host.ts';

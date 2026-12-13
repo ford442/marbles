@@ -4,7 +4,7 @@
  * airborne — launches off a wall or fires the double jump; release spends the
  * charge. Moved verbatim from the init/core.ts key handlers.
  */
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { applyVelocityChange } from '../game/systems/body-impulse.ts';
 import { JUMP_DV_MAX, JUMP_DV_MIN, WALL_LAUNCH_DV } from './movement-tuning.js';
 

@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { DEFAULT_SETTINGS } from './filament-loader.ts';
 import { getAntiAliasingProfile, getPostFxQualityFlags, getShadowQualityConfig } from '../rendering-defaults.js';
 import { getBloomQualityConfig, getSsaoQualityConfig, getVignetteConfig, getFogQualityConfig, getEnvironmentFogPreset } from '../rendering/post-fx-presets.js';

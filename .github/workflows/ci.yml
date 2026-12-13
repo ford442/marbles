@@ -20,6 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: Environment doctor
+            script: doctor
           - name: Filament runtime and materials
             script: check:materials
           - name: Asset validation
@@ -43,6 +45,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lockfile unchanged after install
+        run: git diff --exit-code -- package-lock.json
+
       # matc comes from the Filament release pinned in scripts/filament.json.
       - name: Cache Filament tools
         if: matrix.script == 'check:materials'
@@ -55,6 +60,9 @@ jobs:
         run: npm run ${{ matrix.script }}
         env:
           FILAMENT_TOOLS_DIR: ${{ runner.temp }}/filament-tools
+
+      - name: Lockfile unchanged by checks
+        run: git diff --exit-code -- package-lock.json
 
   tests:
     name: Tests / ${{ matrix.name }}
@@ -80,8 +88,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lockfile unchanged after install
+        run: git diff --exit-code -- package-lock.json
+
       - name: Run ${{ matrix.name }}
         run: ${{ matrix.command }}
+
+      - name: Lockfile unchanged by tests
+        run: git diff --exit-code -- package-lock.json
 
   wasm:
     name: WASM
@@ -98,6 +112,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lockfile unchanged after install
+        run: git diff --exit-code -- package-lock.json
 
       - name: Setup Emscripten
         uses: mymindstorm/setup-emsdk@v14
@@ -137,6 +154,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lockfile unchanged after install
+        run: git diff --exit-code -- package-lock.json
 
       - name: Build Vite app (with bundle stats)
         run: BUNDLE_STATS=1 npx vite build
@@ -189,6 +209,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lockfile unchanged after install
+        run: git diff --exit-code -- package-lock.json
 
       # Build independently so a budget or unrelated check failure cannot hide E2E.
       - name: Build Vite app

@@ -10,6 +10,7 @@
  * build cannot leave stale binaries in the tree.
  */
 
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +43,38 @@ if (!existsSync(wasmPath) || !existsSync(jsPath)) {
 const cppTime = mtimeMs(cppPath);
 const wasmTime = Math.max(mtimeMs(wasmPath), mtimeMs(jsPath));
 
-if (cppTime > wasmTime + 1) {
+/** @param {string[]} args @returns {{ ok: boolean, out: string }} */
+function git(args) {
+    const res = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    return { ok: !res.error && res.status === 0, out: (res.stdout ?? '').trim() };
+}
+
+/**
+ * Checkout order sets mtimes, so a fresh clone can put the source a few ms
+ * "after" the binaries. When both are tracked, compare history instead: stale
+ * means uncommitted source edits, or a source commit that is not an ancestor of
+ * the binaries' last commit. Returns undefined when git cannot answer.
+ * @returns {boolean | undefined}
+ */
+function staleByGit() {
+    const rels = ['wasm/marble_physics.cpp', 'public/wasm/marble_physics.wasm', 'public/wasm/marble_physics.js'];
+    const tracked = git(['ls-files', '--error-unmatch', '--', ...rels]);
+    if (!tracked.ok) return undefined;
+    if (!git(['diff', '--quiet', 'HEAD', '--', rels[0] ?? '']).ok) return true;
+    const cppCommit = git(['log', '-1', '--format=%H', '--', rels[0] ?? '']);
+    if (!cppCommit.ok || !cppCommit.out) return undefined;
+    for (const rel of rels.slice(1)) {
+        const artefactCommit = git(['log', '-1', '--format=%H', '--', rel]);
+        if (!artefactCommit.ok || !artefactCommit.out) return undefined;
+        if (!git(['merge-base', '--is-ancestor', cppCommit.out, artefactCommit.out]).ok) return true;
+    }
+    return false;
+}
+
+const staleGit = staleByGit();
+const stale = staleGit ?? cppTime > wasmTime + 1;
+
+if (stale) {
     console.error('[check:wasm] Stale WASM artefacts detected.');
     console.error(`  source : ${cppPath} (${new Date(cppTime).toISOString()})`);
     console.error(`  wasm   : ${wasmPath} (${new Date(wasmTime).toISOString()})`);

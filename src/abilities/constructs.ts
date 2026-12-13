@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { quatFromEuler, quaternionToMat4 } from '../math.ts';
 import { scaledTransform } from '../game-loop/helpers.ts';
 import type { AbilityHost } from '../game/systems/ability-system.ts';

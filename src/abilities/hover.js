@@ -15,7 +15,7 @@
  * The HUD bar is the registry `hudSlot` (`mode: 'energy'` on `hoverEnergy`),
  * painted by `AbilitySystem.tickHudBars` through `HudController`.
  */
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { applyAcceleration, applyVelocityChange } from '../game/systems/body-impulse.ts';
 
 /** Fraction of the marble's gravity that remains while hovering. */
