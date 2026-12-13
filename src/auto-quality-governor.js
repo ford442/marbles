@@ -5,6 +5,9 @@
  */
 
 import { downgradeQualityTier } from './level-effect-budget.js';
+import { seedStepFromBench } from './perf/tier-seed.js';
+import tierBench from './perf/tier-bench.json' with { type: 'json' };
+import { detectPlatformProfile, resolveDeviceClass } from './rendering/context-profile.js';
 import { applyMarbleMaterialPreset, updateMarbleMaterialTiers, MATERIAL_TIER } from './marble-material-tier.ts';
 
 /** @typedef {import('./types/engine-context.ts').EngineContext} EngineContext */
@@ -65,6 +68,8 @@ export const DOWNSHIFT_STEPS = [
 const FRAMES_DOWNSHIFT = 20;
 const FRAMES_UPSHIFT = 300;
 const P95_WINDOW = 120;
+/** localStorage flag: the bench-seeded starting step was applied (first launch only). */
+const SEEDED_KEY = 'marbles.governor.seeded';
 
 /**
  * @param {number} p95
@@ -96,6 +101,7 @@ export class AutoQualityGovernor {
         /** @type {number | null} User render scale saved while step 7 lowers it. */
         this._savedRenderScale = null;
         this._cubemapWasActive = false;
+        this._seedChecked = false;
         /**
          * Main-pass backend telemetry (`InitCore.init`). The thresholds do not
          * change with it; it is carried so quality reports and the perf overlay
@@ -211,6 +217,7 @@ export class AutoQualityGovernor {
 
         const thresholds = this.getThresholds();
         if (!thresholds) return;
+        if (this._seedFromBench(thresholds.target)) return;
 
         const nextState = classifyState(p95FrameMs, thresholds);
         if (nextState === this._pendingState) {
@@ -233,6 +240,34 @@ export class AutoQualityGovernor {
         } else if (nextState === 'HEADROOM' && this.autoQualityStep > 0) {
             this.setStep(this.autoQualityStep - 1, 'recovering');
         }
+    }
+
+    /**
+     * First launch only: start at the downshift step the bench table predicts
+     * this device class needs for the current tier (`perf/tier-seed.js`), once a
+     * level is on screen. Runs at most once per browser profile; no bench data
+     * (an empty `tier-bench.json`) or no storage means no seed.
+     * @param {number} targetFrameMs
+     * @returns {boolean} true when this call changed the step.
+     */
+    _seedFromBench(targetFrameMs) {
+        if (this._seedChecked || !(/** @type {{ currentLevel?: string | null }} */ (this.game)).currentLevel) return false;
+        this._seedChecked = true;
+        try {
+            if (localStorage.getItem(SEEDED_KEY)) return false;
+            localStorage.setItem(SEEDED_KEY, '1');
+        } catch {
+            return false; // storage unavailable: cannot tell first launch from any other
+        }
+        const { step, predictedP95Ms } = seedStepFromBench({
+            tier: this.game.settings?.graphics?.quality || 'medium',
+            deviceClass: resolveDeviceClass(detectPlatformProfile()),
+            targetFrameMs,
+            table: tierBench,
+        });
+        if (step === 0 || this.autoQualityStep > 0) return false;
+        this.setStep(step, `first launch: bench predicts ${predictedP95Ms?.toFixed(1)}ms p95 CPU`);
+        return true;
     }
 
     /**

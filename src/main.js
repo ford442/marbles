@@ -157,9 +157,22 @@ initInstallPrompt();
 const game = /** @type {MarblesGameHost} */ (/** @type {unknown} */ (new MarblesGame()));
 window.game = game;
 (async () => {
+    // `?bench=<map>`: a deterministic frame-time run (src/perf/bench-mode.ts). The GL
+    // probe has to patch WebGL before Filament creates its context, so load it first.
+    const benchParams = new URLSearchParams(window.location.search);
+    const bench = benchParams.has('bench') ? await import('./perf/bench-mode.ts') : null;
+    if (bench) {
+        (await import('./perf/gl-probe.ts')).installGlProbe();
+        if (benchParams.has('aa')) (await import('./rendering/context-profile.js')).setAntiAliasingOverride(benchParams.get('aa'));
+    }
     await importSharedWorkshopLevel();
     await game.init();
     window.gameReady = true;
+    const benchRun = bench?.benchOptions();
+    if (bench && benchRun) {
+        await bench.runBench(/** @type {import('./perf/bench-mode.ts').BenchHost} */ (/** @type {unknown} */ (game)), benchRun);
+        return;
+    }
     applyLaunchShortcut(game);
     // `?map=<levelId>` / `?map=workshop:<id>` (lazy: most launches have no link).
     if (new URLSearchParams(window.location.search).has('map')) {

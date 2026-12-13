@@ -1,0 +1,447 @@
+{
+  "version": 1,
+  "tolerance": 0.15,
+  "environment": "swiftshader",
+  "maps": {
+    "aether_core": {
+      "low": {
+        "p95CpuMs": 2.825,
+        "drawCalls": 32
+      },
+      "high": {
+        "p95CpuMs": 4.51,
+        "drawCalls": 56
+      }
+    },
+    "astral_cascade": {
+      "low": {
+        "p95CpuMs": 3.395,
+        "drawCalls": 35
+      },
+      "high": {
+        "p95CpuMs": 5.125,
+        "drawCalls": 60
+      }
+    },
+    "block_challenge": {
+      "low": {
+        "p95CpuMs": 3.24,
+        "drawCalls": 29
+      },
+      "high": {
+        "p95CpuMs": 3.995,
+        "drawCalls": 55
+      }
+    },
+    "bowling_alley": {
+      "low": {
+        "p95CpuMs": 3.14,
+        "drawCalls": 60
+      },
+      "high": {
+        "p95CpuMs": 4.34,
+        "drawCalls": 93
+      }
+    },
+    "bumper_arena": {
+      "low": {
+        "p95CpuMs": 3.9,
+        "drawCalls": 70
+      },
+      "high": {
+        "p95CpuMs": 4.05,
+        "drawCalls": 87
+      }
+    },
+    "canyon_run": {
+      "low": {
+        "p95CpuMs": 3.32,
+        "drawCalls": 32
+      },
+      "high": {
+        "p95CpuMs": 3.825,
+        "drawCalls": 57
+      }
+    },
+    "castle_siege": {
+      "low": {
+        "p95CpuMs": 3.705,
+        "drawCalls": 47
+      },
+      "high": {
+        "p95CpuMs": 4.6,
+        "drawCalls": 95
+      }
+    },
+    "clockwork_chaos": {
+      "low": {
+        "p95CpuMs": 3.185,
+        "drawCalls": 33
+      },
+      "high": {
+        "p95CpuMs": 4.445,
+        "drawCalls": 62
+      }
+    },
+    "crystal_cavern": {
+      "low": {
+        "p95CpuMs": 2.96,
+        "drawCalls": 34
+      },
+      "high": {
+        "p95CpuMs": 4.525,
+        "drawCalls": 58
+      }
+    },
+    "cyber_matrix": {
+      "low": {
+        "p95CpuMs": 3.07,
+        "drawCalls": 37
+      },
+      "high": {
+        "p95CpuMs": 4.39,
+        "drawCalls": 58
+      }
+    },
+    "cyber_run": {
+      "low": {
+        "p95CpuMs": 3.31,
+        "drawCalls": 34
+      },
+      "high": {
+        "p95CpuMs": 4.585,
+        "drawCalls": 60
+      }
+    },
+    "domino_effect": {
+      "low": {
+        "p95CpuMs": 3.815,
+        "drawCalls": 99
+      },
+      "high": {
+        "p95CpuMs": 4.755,
+        "drawCalls": 86
+      }
+    },
+    "full_course": {
+      "low": {
+        "p95CpuMs": 4.13,
+        "drawCalls": 76
+      },
+      "high": {
+        "p95CpuMs": 5.135,
+        "drawCalls": 64
+      }
+    },
+    "galaxy_spiral_run": {
+      "low": {
+        "p95CpuMs": 2.985,
+        "drawCalls": 35
+      },
+      "high": {
+        "p95CpuMs": 4.215,
+        "drawCalls": 56
+      }
+    },
+    "helix_havoc": {
+      "low": {
+        "p95CpuMs": 2.935,
+        "drawCalls": 29
+      },
+      "high": {
+        "p95CpuMs": 4.58,
+        "drawCalls": 55
+      }
+    },
+    "ice_cave_run": {
+      "low": {
+        "p95CpuMs": 3.485,
+        "drawCalls": 33
+      },
+      "high": {
+        "p95CpuMs": 4.64,
+        "drawCalls": 58
+      }
+    },
+    "inferno_chamber": {
+      "low": {
+        "p95CpuMs": 3.2,
+        "drawCalls": 36
+      },
+      "high": {
+        "p95CpuMs": 4.315,
+        "drawCalls": 64
+      }
+    },
+    "jump": {
+      "low": {
+        "p95CpuMs": 3.225,
+        "drawCalls": 32
+      },
+      "high": {
+        "p95CpuMs": 4.345,
+        "drawCalls": 59
+      }
+    },
+    "jungle_run": {
+      "low": {
+        "p95CpuMs": 3.285,
+        "drawCalls": 31
+      },
+      "high": {
+        "p95CpuMs": 3.53,
+        "drawCalls": 57
+      }
+    },
+    "landing": {
+      "low": {
+        "p95CpuMs": 3.18,
+        "drawCalls": 34
+      },
+      "high": {
+        "p95CpuMs": 4.265,
+        "drawCalls": 56
+      }
+    },
+    "meteorite_hollow_run": {
+      "low": {
+        "p95CpuMs": 3.38,
+        "drawCalls": 40
+      },
+      "high": {
+        "p95CpuMs": 4.815,
+        "drawCalls": 72
+      }
+    },
+    "mushroom_hop": {
+      "low": {
+        "p95CpuMs": 2.675,
+        "drawCalls": 38
+      },
+      "high": {
+        "p95CpuMs": 4.29,
+        "drawCalls": 65
+      }
+    },
+    "neon_drift": {
+      "low": {
+        "p95CpuMs": 3.07,
+        "drawCalls": 88
+      },
+      "high": {
+        "p95CpuMs": 4.47,
+        "drawCalls": 61
+      }
+    },
+    "neon_grid": {
+      "low": {
+        "p95CpuMs": 3.035,
+        "drawCalls": 30
+      },
+      "high": {
+        "p95CpuMs": 4.355,
+        "drawCalls": 57
+      }
+    },
+    "neon_pipeline_run": {
+      "low": {
+        "p95CpuMs": 3.85,
+        "drawCalls": 42
+      },
+      "high": {
+        "p95CpuMs": 4.09,
+        "drawCalls": 69
+      }
+    },
+    "neon_pulse_matrix": {
+      "low": {
+        "p95CpuMs": 2.815,
+        "drawCalls": 30
+      },
+      "high": {
+        "p95CpuMs": 3.62,
+        "drawCalls": 54
+      }
+    },
+    "neon_showcase": {
+      "low": {
+        "p95CpuMs": 2.77,
+        "drawCalls": 32
+      },
+      "high": {
+        "p95CpuMs": 4.375,
+        "drawCalls": 54
+      }
+    },
+    "neon_vortex": {
+      "low": {
+        "p95CpuMs": 3.505,
+        "drawCalls": 42
+      },
+      "high": {
+        "p95CpuMs": 4.795,
+        "drawCalls": 70
+      }
+    },
+    "pinball_wizard": {
+      "low": {
+        "p95CpuMs": 3.28,
+        "drawCalls": 48
+      },
+      "high": {
+        "p95CpuMs": 4.555,
+        "drawCalls": 62
+      }
+    },
+    "pinwheel_alley": {
+      "low": {
+        "p95CpuMs": 3.49,
+        "drawCalls": 38
+      },
+      "high": {
+        "p95CpuMs": 4.525,
+        "drawCalls": 67
+      }
+    },
+    "prismatic_speedway": {
+      "low": {
+        "p95CpuMs": 2.84,
+        "drawCalls": 35
+      },
+      "high": {
+        "p95CpuMs": 4.05,
+        "drawCalls": 68
+      }
+    },
+    "quantum_core": {
+      "low": {
+        "p95CpuMs": 2.775,
+        "drawCalls": 36
+      },
+      "high": {
+        "p95CpuMs": 4.485,
+        "drawCalls": 62
+      }
+    },
+    "sandbox": {
+      "low": {
+        "p95CpuMs": 3.035,
+        "drawCalls": 21
+      },
+      "high": {
+        "p95CpuMs": 4.395,
+        "drawCalls": 50
+      }
+    },
+    "slalom": {
+      "low": {
+        "p95CpuMs": 3.46,
+        "drawCalls": 31
+      },
+      "high": {
+        "p95CpuMs": 4.85,
+        "drawCalls": 58
+      }
+    },
+    "space_station": {
+      "low": {
+        "p95CpuMs": 3.47,
+        "drawCalls": 41
+      },
+      "high": {
+        "p95CpuMs": 4.45,
+        "drawCalls": 61
+      }
+    },
+    "staircase": {
+      "low": {
+        "p95CpuMs": 3.13,
+        "drawCalls": 32
+      },
+      "high": {
+        "p95CpuMs": 4.415,
+        "drawCalls": 55
+      }
+    },
+    "stellar_forge": {
+      "low": {
+        "p95CpuMs": 2.77,
+        "drawCalls": 35
+      },
+      "high": {
+        "p95CpuMs": 3.99,
+        "drawCalls": 67
+      }
+    },
+    "storm_peak": {
+      "low": {
+        "p95CpuMs": 3.21,
+        "drawCalls": 33
+      },
+      "high": {
+        "p95CpuMs": 4.52,
+        "drawCalls": 56
+      }
+    },
+    "toxic_swamp_run": {
+      "low": {
+        "p95CpuMs": 3.43,
+        "drawCalls": 34
+      },
+      "high": {
+        "p95CpuMs": 3.98,
+        "drawCalls": 59
+      }
+    },
+    "trampoline_park": {
+      "low": {
+        "p95CpuMs": 3.67,
+        "drawCalls": 44
+      },
+      "high": {
+        "p95CpuMs": 4.535,
+        "drawCalls": 66
+      }
+    },
+    "tutorial": {
+      "low": {
+        "p95CpuMs": 4.055,
+        "drawCalls": 29
+      },
+      "high": {
+        "p95CpuMs": 4.01,
+        "drawCalls": 57
+      }
+    },
+    "volcano_run": {
+      "low": {
+        "p95CpuMs": 3.505,
+        "drawCalls": 33
+      },
+      "high": {
+        "p95CpuMs": 3.915,
+        "drawCalls": 58
+      }
+    },
+    "wind_tunnel": {
+      "low": {
+        "p95CpuMs": 3.235,
+        "drawCalls": 30
+      },
+      "high": {
+        "p95CpuMs": 4.75,
+        "drawCalls": 57
+      }
+    },
+    "zen_garden_run": {
+      "low": {
+        "p95CpuMs": 3.035,
+        "drawCalls": 28
+      },
+      "high": {
+        "p95CpuMs": 4.4,
+        "drawCalls": 55
+      }
+    }
+  }
+}

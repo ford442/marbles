@@ -3,6 +3,8 @@ import { AutoQualityGovernor } from './auto-quality-governor.js'
 import { getPhysicsBackend } from './wasm-bridge.js'
 import { getRapierBackendMode } from './game/systems/physics-backend.ts'
 import { getChoresStats } from './gpu-chores/index.js'
+import { buildPerfReport } from './perf/perf-report.js'
+import { resolveDeviceClass, detectPlatformProfile } from './rendering/context-profile.js'
 
 /** @typedef {import('./types/engine-context.ts').EngineContext} EngineContext */
 /** @typedef {import('./types/frame-host.ts').FrameState} FrameState */
@@ -13,6 +15,7 @@ import { getChoresStats } from './gpu-chores/index.js'
  * formats them defensively, so the producers keep their own counter types.
  * @typedef {object} PerfWorkStats
  * @property {unknown} [physicsStepMs]
+ * @property {unknown} [syncMs]
  * @property {unknown} [mainThreadPhysicsWaitMs]
  * @property {unknown} [estimatedTransformSets]
  * @property {unknown} [materialUpdatesSkipped]
@@ -27,6 +30,9 @@ import { getChoresStats } from './gpu-chores/index.js'
  * @property {PerfWorkStats | null} coreWork
  * @property {PerfWorkStats | null} syncWork
  * @property {number} renderMs
+ * @property {number} [cpuMs] beginFrame → end of the sync pass: the JS cost of rendering this frame.
+ * @property {number} [physicsMs]
+ * @property {number} [syncMs]
  * @property {boolean} [rendered]
  */
 
@@ -43,6 +49,7 @@ import { getChoresStats } from './gpu-chores/index.js'
  *     & Pick<EngineContext,
  *         | 'particleSystem' | 'lightingSystem' | 'cullingManager' | 'effectPool' | 'levelEffectBudget'
  *         | 'lightingBudget' | 'sunLight' | 'fillLight' | 'backLight' | 'marbleLodManager' | 'autoQualityGovernor'>
+ *     & Pick<import('./types/settings.ts').SettingsContext, 'settings'>
  *     & Pick<import('./game/systems/physics-backend.ts').PhysicsBackendHost, 'physicsBackend'>
  *     & Pick<import('./game/systems/physics-world.ts').PhysicsWorldHost, 'rendererType' | 'staticBatchStats'>
  *     & Pick<import('./marble-material-tier.ts').MaterialTierHost, '_fancyPresetCount'>
@@ -292,7 +299,12 @@ export class PerfMonitor {
      * @returns {void}
      */
     recordSyncWork(stats) {
-        this.currentFrame.syncWork = stats
+        const frame = this.currentFrame
+        frame.syncWork = stats
+        // The sync pass is the last thing `renderAndSync` does, so "now" closes the frame's CPU time.
+        if (typeof frame.startedAt === 'number') frame.cpuMs = performance.now() - frame.startedAt
+        frame.physicsMs = Number(stats.physicsStepMs) || 0
+        frame.syncMs = Number(stats.syncMs) || 0
     }
 
     /**
@@ -464,6 +476,51 @@ export class PerfMonitor {
             currentQualityBias: this.game.autoQualityGovernor?.getEffectQualityBias?.() ?? 0,
             autoQualityState: this.game.autoQualityGovernor?.state ?? '-',
         }
+    }
+
+    /**
+     * The shared perf-report JSON (`src/perf/perf-report.js`) for the recent
+     * samples — what Settings → "Copy perf report" puts on the clipboard. Same
+     * schema as `?bench=` results, minus the draw-call / GPU probes.
+     * @param {number} [lastFrames]
+     */
+    getPerfReport(lastFrames = 600) {
+        const window_ = this.samples.slice(-lastFrames).filter(sample => sample.frameMs > 0)
+        const metrics = this.collectMetrics()
+        const settings = this.game.settings?.graphics
+        const ctx = window.renderBackendInfo
+        return buildPerfReport(
+            window_.map(sample => ({
+                frameMs: sample.frameMs,
+                cpuMs: sample.cpuMs ?? 0,
+                physicsMs: sample.physicsMs ?? 0,
+                syncMs: sample.syncMs ?? 0,
+                renderMs: sample.renderMs || 0,
+            })),
+            {
+                levelId: this.currentLevelId || this.game.currentLevel || null,
+                tier: String(settings?.quality ?? 'unknown'),
+                deviceClass: ctx?.deviceClass ?? resolveDeviceClass(detectPlatformProfile()),
+                renderApi: metrics.renderApi,
+                renderBackend: metrics.renderBackend,
+                gpuAdapter: metrics.gpuAdapter,
+                fallbackReason: metrics.rendererFallbackReason,
+                userAgent: navigator.userAgent,
+                settings: {
+                    renderScale: settings?.renderScale ?? null,
+                    performanceMode: settings?.performanceMode ?? null,
+                    targetFps: settings?.targetFps ?? null,
+                    autoQualityStep: metrics.autoQualityStep,
+                    rapierBackend: metrics.rapierBackend,
+                },
+                counts: {
+                    entities: metrics.renderablesProxy,
+                    particles: metrics.activeParticles,
+                    lights: metrics.lights,
+                    bodies: metrics.physicsBodiesProxy,
+                },
+            },
+        )
     }
 
     /** @returns {PerfSummary} */

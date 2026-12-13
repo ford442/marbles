@@ -113,6 +113,19 @@ export function resolveDeviceClass(platform = detectPlatformProfile()) {
     return 'desktop'
 }
 
+/** @type {'msaa' | 'taa' | null} Dev/bench override (`?aa=msaa|taa`); null = per-tier default. */
+let aaOverride = null
+
+/**
+ * Force MSAA or TAA for every tier — for `?aa=` and the perf sweep
+ * (`scripts/bench-levels.mjs --sweep`). Anything else restores the tier default.
+ * @param {unknown} mode
+ * @returns {void}
+ */
+export function setAntiAliasingOverride(mode) {
+    aaOverride = mode === 'msaa' || mode === 'taa' ? mode : null
+}
+
 /**
  * Per-tier anti-aliasing. `low` uses MSAA (cheap on tilers, no history
  * buffer); every other tier uses TAA.
@@ -121,7 +134,7 @@ export function resolveDeviceClass(platform = detectPlatformProfile()) {
  * @returns {AntiAliasingProfile}
  */
 export function getAntiAliasingProfile(quality) {
-    const taaEnabled = normalizeQualityTier(quality) !== 'low'
+    const taaEnabled = aaOverride ? aaOverride === 'taa' : normalizeQualityTier(quality) !== 'low'
     return {
         msaa: { enabled: !taaEnabled, sampleCount: DEFAULT_MSAA_SAMPLE_COUNT },
         taa: { enabled: taaEnabled, filterWidth: 2.0, feedback: 0.85, jitterSpread: 0.75 },
