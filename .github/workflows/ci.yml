@@ -247,6 +247,167 @@ jobs:
         env:
           BASE_URL: http://127.0.0.1:5173/marbles/
 
+  # Frame-time budget: every manifest map is replayed along its recorded solution
+  # (?bench=<map>, src/perf/bench-mode.ts) in Chromium on SwiftShader. p95 CPU frame
+  # time and p95 draw calls may not grow >15% over scripts/perf-budget.json.
+  # Shards run in parallel; perf-report merges them, posts the table and enforces the budget.
+  perf-bench:
+    name: Perf / bench shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Vite app
+        run: npx vite build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      # Best of three runs per map x tier: wall-clock noise only ever adds time.
+      - name: Bench levels (shard ${{ matrix.shard }}/4)
+        run: >
+          node scripts/bench-levels.mjs --shard ${{ matrix.shard }}/4
+          --tiers low,high --seconds 6 --repeat 3 --out bench/shard-${{ matrix.shard }}.json
+
+      - name: Upload shard results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-shard-${{ matrix.shard }}
+          path: bench/shard-${{ matrix.shard }}.json
+          retention-days: 14
+
+  # Guards the guard: a run with extra particles in view must fail the budget.
+  perf-guard:
+    name: Perf / budget trips on a particle regression
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Vite app
+        run: npx vite build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      # full_course holds ~80 particles in view; +70 more is roughly a doubled particle count.
+      - name: Budget must fail with 70 extra particles
+        run: |
+          if node scripts/bench-levels.mjs --maps full_course --tiers high --seconds 6 \
+              --stress-particles 70 --check --out bench/guard.json; then
+            echo "::error::Doubling the particle count did not trip the perf budget"
+            exit 1
+          fi
+          # A crashed bench also exits non-zero: require a real measurement behind the failure.
+          node -e "const r=require('./bench/guard.json'); if(r.runs.length!==1||r.failures.length) process.exit(1)"
+          echo "budget tripped as expected"
+
+  perf-report:
+    name: Perf / budget and PR table
+    needs: perf-bench
+    if: always() && needs.perf-bench.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download shard results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bench-shard-*
+          path: bench/shards
+          merge-multiple: true
+
+      - name: Check perf budget
+        id: budget
+        continue-on-error: true
+        run: >
+          node scripts/bench-levels.mjs --from "$(ls bench/shards/*.json | paste -sd,)"
+          --check --markdown bench/summary.md --out bench/results.json
+
+      - name: Propose a re-recorded baseline
+        if: always()
+        run: >
+          node scripts/bench-levels.mjs --from "$(ls bench/shards/*.json | paste -sd,)"
+          --update --out bench/results.json
+
+      - name: Upload merged results and proposed baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: |
+            bench/results.json
+            bench/summary.md
+            scripts/perf-budget.json
+            src/perf/tier-bench.json
+          retention-days: 14
+
+      - name: Job summary
+        if: always()
+        run: '[ -f bench/summary.md ] && cat bench/summary.md >> "$GITHUB_STEP_SUMMARY" || true'
+
+      # Sticky comment. Fork PRs get a read-only token, so they only get the job summary.
+      - name: Comment perf table on the PR
+        if: >
+          always() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            if (!fs.existsSync('bench/summary.md')) return;
+            const body = fs.readFileSync('bench/summary.md', 'utf8') +
+              '\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find((c) => c.body.includes('<!-- marbles-perf-table -->'));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+      - name: Enforce budget
+        if: always() && steps.budget.outcome == 'failure'
+        run: |
+          echo "::error::Perf budget exceeded (see the table above). If the cost is intended, download the perf-results artifact and commit its scripts/perf-budget.json + src/perf/tier-bench.json."
+          exit 1
+
   # FastAPI backend uses MemoryStorage and a Python fake of the Node verifier.
   backend-tests:
     runs-on: ubuntu-latest

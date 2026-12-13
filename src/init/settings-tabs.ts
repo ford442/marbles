@@ -25,6 +25,15 @@ function selectById(id: string): HTMLSelectElement | null {
 export class InitSettingsTabs {
     declare game: InitSettingsTabsHost;
 
+    /** Put `PerfMonitor.getPerfReport()` (the `?bench=` schema) on the clipboard; false when there is nothing to report. */
+    async copyPerfReport(): Promise<boolean> {
+        const monitor = window.perfMonitor as { getPerfReport?: () => { frames: number } } | undefined
+        const report = monitor?.getPerfReport?.()
+        if (!report || report.frames === 0) return false
+        await navigator.clipboard.writeText(JSON.stringify(report, null, 2))
+        return true
+    }
+
     constructor(game: InitSettingsTabsHost) {
         this.game = game;
     }
@@ -138,6 +147,17 @@ export class InitSettingsTabs {
                     }
                     this.game.applySettings()
                 }
+            })
+        }
+
+        const copyPerfReport = document.getElementById('btn-copy-perf-report')
+        if (copyPerfReport instanceof HTMLButtonElement) {
+            const idle = copyPerfReport.textContent
+            copyPerfReport.addEventListener('click', () => {
+                void this.copyPerfReport().then((ok) => {
+                    copyPerfReport.textContent = ok ? 'Copied!' : 'No frames recorded yet'
+                    setTimeout(() => { copyPerfReport.textContent = idle }, 1800)
+                })
             })
         }
 

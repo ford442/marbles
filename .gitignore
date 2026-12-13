@@ -71,3 +71,6 @@ the_jokesters-pre-cleanup-*.bundle
 
 # Playwright MCP page snapshots (tool scratch)
 .playwright-mcp/
+
+# Perf bench output (scripts/bench-levels.mjs)
+/bench/

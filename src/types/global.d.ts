@@ -22,6 +22,10 @@ declare global {
         gpuMarbleCullStats?: unknown;
         /** DevTools handles published by the perf / quality / culling / LOD subsystems. */
         perfMonitor?: unknown;
+        /** `?bench=<map>` run state (`src/perf/bench-mode.ts`): `benchDone` flips when `benchResult` is final. */
+        benchDone?: boolean;
+        benchResult?: unknown;
+        benchError?: string;
         perfLevelSummary?: unknown;
         perfLevelLoads?: unknown;
         autoQualityGovernor?: unknown;

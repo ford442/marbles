@@ -1,0 +1,13 @@
+{
+  "environment": "swiftshader",
+  "tiers": {
+    "low": {
+      "p95CpuMs": 3.23,
+      "maps": 44
+    },
+    "high": {
+      "p95CpuMs": 4.408,
+      "maps": 44
+    }
+  }
+}

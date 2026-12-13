@@ -267,6 +267,10 @@ npm run level:lab -- <map.json> --bake --write   # Bake model-zone colliders (me
 npm run level:lab -- <map.json> --catch          # Count wall-catch events on model trimeshes (60 s autopilot)
 node --experimental-strip-types --no-warnings scripts/bench-model-colliders.mjs   # Raw vs baked model colliders
 
+# Perf budget (needs `npm run build` first; see docs/RENDER_BACKENDS.md)
+npm run bench:levels -- --check   # ?bench=<map> frame-time run of every map vs scripts/perf-budget.json
+npm run bench:levels -- --update  # re-record the baseline after an intended cost change
+
 # Review & Debug
 # Check console in browser for physics logs and rendering status
 # Inspect Elements to debug HUD/canvas rendering
@@ -289,6 +293,8 @@ node --experimental-strip-types --no-warnings scripts/bench-model-colliders.mjs 
 - `backend/core/app_storage_manager.py` is the single copy of the legacy monolithic storage module (the byte-identical `backend/shared/hf/` duplicate was removed 2026-09-26; nothing imported either). The live API is `backend/storage/` (`uvicorn storage.main:app`).
 - The WebGPU boot probe (`src/webgpu/boot-probe.js`, run from `InitCore.init()` before Filament loads) is **not** a hard requirement: on failure Filament still boots on WebGL2, `window.webgpuProbe.ok === false`, `window.rendererFallbackReason` is set, and particles/gpu-chores run on the CPU. The probe requests a descriptor sized to the particle + chores working set, matches the WebGL `powerPreference`, and allows one device recovery after a loss. `?renderer=simple` is a dev/e2e-only flag. See `docs/WEBGPU_BOOT_PROBE.md` and `docs/RENDERER_FALLBACK.md`.
 - The main pass goes through `RenderBackend` (`render-pipeline.ts`; `FilamentWebGL2Backend` / `FilamentWebGPUBackend` in `rendering/render-backends.ts`). `?renderer=webgpu` is gated and **always falls back to WebGL2 today**, because the vendored Filament web build has no WebGPU backend. Context attributes, the WebGPU adapter preference and MSAA/TAA all come from one `ContextProfile` (`rendering/context-profile.js`), so don't set them anywhere else. `?stressMarbles=N` spawns ballast marbles and `GpuMarbleCuller` batches marble culling through gpu-chores. See `docs/RENDER_BACKENDS.md`.
+
+- Frame-time budget: `?bench=<mapId>&seconds=N` replays a level's recorded `solution` and reports `window.benchResult` (`src/perf/`); `scripts/bench-levels.mjs` runs every map and CI ratchets p95 CPU time and median draw calls (+15 %) against `scripts/perf-budget.json`, recorded on SwiftShader, not a real GPU. `ContextProfile` defaults (`desynchronized`, `powerPreference`, MSAA/TAA, render scale) have **not** been tuned from data yet: see "ContextProfile choices" in `docs/RENDER_BACKENDS.md` before changing them.
 
 ## Resources
 
