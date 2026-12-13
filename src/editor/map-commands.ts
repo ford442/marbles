@@ -173,6 +173,21 @@ export function cmdPlaceZone(map: EditorMap, zone: NormalizedZoneDefinition): Ma
     };
 }
 
+/** Add several zones as ONE undo step (e.g. a generated section). */
+export function cmdStampZones(map: EditorMap, zones: NormalizedZoneDefinition[], label = 'Stamp zones'): MapCommand {
+    const before = cloneMap(map);
+    const copies = structuredClone(zones);
+    return {
+        label,
+        apply() {
+            for (const zone of structuredClone(copies)) placeZone(map, zone);
+        },
+        revert() {
+            Object.assign(map, cloneMap(before));
+        },
+    };
+}
+
 export function cmdDeleteZones(map: EditorMap, indices: number[]): MapCommand {
     const before = cloneMap(map);
     const sorted = [...indices].sort((a, b) => a - b);

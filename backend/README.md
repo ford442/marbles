@@ -59,6 +59,9 @@ CI runs the same command (`backend-tests` job in `.github/workflows/debug_build.
 | `MARBLES_VERIFIER_CMD` | `node --experimental-strip-types --no-warnings <repo>/server/ghost-verifier.mjs` | Verifier command (shell-split with `shlex`) |
 | `MARBLES_VERIFIER_TIMEOUT_S` | `30` | Per-run verifier timeout; the process group is killed on timeout |
 | `MARBLES_VERIFIER_CONCURRENCY` | `2` | Concurrent verifier processes per API process |
+| `MARBLES_DAILY_SALT` | — | Secret salt for the daily course seed (`HMAC-SHA256(salt, "marbles-daily/<date>")`); `/v1/marbles/daily` returns 503 while unset |
+| `MARBLES_GENERATOR_CMD` | `node --experimental-strip-types --no-warnings <repo>/server/generate-course.mjs` | Course generator command (stdin JSON → stdout JSON) |
+| `MARBLES_GENERATOR_TIMEOUT_S` | `120` | Generator timeout per daily course |
 | `MARBLES_RUN_MAX_BYTES` | `65536` | Max `inputs` (m3i1 track) size |
 | `MARBLES_WORKSHOP_MAX_BYTES` | `2097152` | Max `mapJson` size |
 | `MARBLES_GHOST_MAX_BYTES` | `163840` | Max client-supplied `m3g1:` replay size (verifier ghosts are bounded by the format instead) |
@@ -148,6 +151,10 @@ Size cap (413), JSON (400), `assets/schemas/map-schema.json` via `map_errors()` 
 Transitions (`POST /admin/moderation/{mapId}`; anything else is 409): `approve` from pending / flagged / rejected / removed; `reject` from pending / flagged; `remove` from pending / approved / flagged / rejected. Every action appends `{action, fromStatus, toStatus, note, at}` to the record's `moderation` history and removes the queue item. Approving resets the open report count, so a re-approved map needs N new reporters to be flagged again. Leaderboards and ghosts of rejected/removed maps return 404 as well.
 
 Reports: `POST /workshop/{mapId}/report` `{reason: spam|broken|offensive|other, note?}` — one per player per map (409 on a repeat), accepted for pending/approved/flagged maps.
+
+### Daily course
+
+`GET /daily` and `GET /daily/{YYYY-MM-DD}` return `{date, mapId, levelId, title, difficulty, mapHash, verifiedTimeSec, verifiedSteps, shareUrl}` for the UTC day's generated course (see `models_marbles.DailyCourseResponse`). The first request generates and verifies the course once (`services/daily.py`), stores it as an approved, unlisted workshop map and serves it as `workshop:<mapId>` with its own leaderboard; a failed generation is retried after 60 s. Future days are refused. Design: `docs/architecture/procgen.md`.
 
 ### Seasons
 

@@ -33,13 +33,15 @@
     "test:e2e:smoke:main": "PHYSICS_WORKER=0 node tests/e2e/smoke.cjs",
     "test:e2e:actions": "node tests/e2e/gameplay-actions.cjs",
     "test:e2e:determinism": "node tests/e2e/determinism.mjs",
+    "test:e2e:procgen": "node --experimental-strip-types --no-warnings tests/e2e/procgen-determinism.mjs",
     "test:determinism": "node --experimental-strip-types --no-warnings tests/test_physics_determinism.js",
     "test:e2e:render-backend": "node tests/e2e/render-backend.cjs",
     "lint": "eslint src tests scripts --ext .js,.cjs,.mjs,.ts --ignore-pattern tests/e2e --quiet",
     "pretypecheck": "node scripts/doctor.mjs --deps",
     "typecheck": "tsc --noEmit",
     "typecheck:coverage": "node scripts/ts-coverage.mjs",
-    "level:lab": "node --experimental-strip-types --no-warnings scripts/level-lab.mjs"
+    "level:lab": "node --experimental-strip-types --no-warnings scripts/level-lab.mjs",
+    "level:gen": "node --experimental-strip-types --no-warnings scripts/level-gen.mjs"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^8.63.0",

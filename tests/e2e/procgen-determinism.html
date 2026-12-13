@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Procgen determinism (browser)</title>
+<!-- Served by the Vite dev server that tests/e2e/procgen-determinism.mjs starts. -->
+<script type="module">
+    import { planCourse } from '../../src/levels/procgen/plan.ts';
+    import { layoutCourse } from '../../src/levels/procgen/layout.ts';
+    import { serializeMap } from '../../src/levels/procgen/format.ts';
+    import { generateCourse } from '../../src/levels/procgen/validate.ts';
+
+    async function sha256(text) {
+        const bytes = new TextEncoder().encode(text);
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    /** Layout only (no physics) and the full validated generation, as digests of the serialised map. */
+    window.runProcgen = async ({ layoutJobs, fullJobs }) => {
+        const layout = {};
+        for (const [seed, difficulty] of layoutJobs) {
+            layout[`${seed}:${difficulty}`] = await sha256(serializeMap(layoutCourse(planCourse(seed, difficulty)).map));
+        }
+        const full = {};
+        for (const [seed, difficulty] of fullJobs) {
+            const r = await generateCourse(seed, difficulty);
+            full[`${seed}:${difficulty}`] = { ok: r.ok, repairs: r.repairs, digest: await sha256(serializeMap(r.map)) };
+        }
+        return { layout, full, userAgent: navigator.userAgent };
+    };
+    window.procgenReady = true;
+</script>

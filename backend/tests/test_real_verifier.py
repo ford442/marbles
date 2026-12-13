@@ -64,3 +64,28 @@ def test_tutorial_run_round_trip(client, real_verifier):
     assert res.json()["status"] == "rejected" and res.json()["reason"].startswith("claimed-steps-mismatch")
     res = client.post("/v1/marbles/runs", json={**body, "mapHash": "0" * 64}, headers=auth(token))
     assert res.status_code == 409
+
+
+def test_daily_course_with_the_real_generator_and_verifier(client, env, monkeypatch):
+    """The whole daily pipeline: seeded generator → autopilot validation → ranked track → verifier → leaderboard."""
+    from datetime import datetime, timezone
+
+    monkeypatch.setattr("storage.clock.utcnow", lambda: datetime(2026, 12, 13, 9, tzinfo=timezone.utc))
+    env.setenv("MARBLES_VERIFIER_CMD", None)
+    env.setenv("MARBLES_VERIFIER_TIMEOUT_S", "120")
+    env.setenv("MARBLES_GENERATOR_CMD", None)  # default: node ... server/generate-course.mjs
+    env.setenv("MARBLES_GENERATOR_TIMEOUT_S", "240")
+    env.setenv("MARBLES_DAILY_SALT", "real-pipeline-salt")
+    token = new_token()
+    res = client.get("/v1/marbles/daily")
+    assert res.status_code == 200, res.text
+    daily = res.json()
+    assert daily["difficulty"] == "extreme" and daily["verifiedSteps"] > 600
+
+    got = client.get(f"/v1/marbles/workshop/{daily['mapId']}", headers=auth(token)).json()
+    course = json.loads(got["mapJson"])
+    assert course["id"] == "daily_20261213" and course["schemaVersion"] == 2 and course["solution"]["inputs"]
+
+    # The same generator on the same day gives the same course (idempotent, byte-identical).
+    again = client.get("/v1/marbles/daily/2026-12-13").json()
+    assert again["mapHash"] == daily["mapHash"]

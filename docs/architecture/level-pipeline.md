@@ -175,6 +175,7 @@ When a JS zone is ported, delete its `src/zones/*.js` file, its `FACTORY_ZONES` 
 ## Related docs
 
 - [Campaign progression](campaign.md)
+- [Procedural course generator](procgen.md) — `npm run level:gen`, seeded + autopilot-validated v2 maps, the server's daily course
 - [Map editor](map-editor.md) — the palette has a "Primitives (v2)" group; placing one upgrades the map to v2
 - [Ranked runs and ghost racing](ghost-racing.md) — the run world reuses this harness (`buildHeadlessLevel`, `advanceSimStep`)
 - [Contributing: maps](../CONTRIBUTING.md#adding-a-zone-level-geometry)

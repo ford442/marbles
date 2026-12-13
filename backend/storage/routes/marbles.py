@@ -9,6 +9,7 @@ from ..auth import require_device_token, verify_user_id
 from ..models_marbles import (
     LEVEL_ID_PATTERN,
     CampaignSavePayload,
+    DailyCourseResponse,
     GhostResponse,
     LeaderboardResponse,
     ReportPayload,
@@ -25,6 +26,7 @@ from ..models_marbles import (
     WorkshopPublishResponse,
 )
 from ..ratelimit import rate_limited
+from ..services import daily as daily_service
 from ..services import marbles as marbles_service
 from ..services import runs as runs_service
 from ..services import seasons as seasons_service
@@ -116,6 +118,20 @@ async def get_ghost(
 
 
 # --- Workshop --------------------------------------------------------------------
+
+# --- Daily course (server-generated, served like a workshop map) ------------------
+
+@router.get("/daily", response_model=DailyCourseResponse)
+async def get_daily_course(request: Request):
+    """Today's (UTC) generated course; generated and verified once, on first request."""
+    return await daily_service.get_daily(None, str(request.base_url))
+
+
+@router.get("/daily/{day}", response_model=DailyCourseResponse)
+async def get_daily_course_for(day: str, request: Request):
+    """An earlier (or today's) day's course, YYYY-MM-DD; future days are not available."""
+    return await daily_service.get_daily(day, str(request.base_url))
+
 
 @router.post("/workshop", response_model=WorkshopPublishResponse, status_code=201)
 async def post_workshop_level(

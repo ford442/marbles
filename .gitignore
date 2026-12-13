@@ -74,3 +74,6 @@ the_jokesters-pre-cleanup-*.bundle
 
 # Perf bench output (scripts/bench-levels.mjs)
 /bench/
+
+# Output of npm run level:gen
+/generated/

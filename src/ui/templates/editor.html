@@ -165,6 +165,11 @@
             <button type="button" id="editor-check-winnable" title="Headless autopilot (worker): from the selection, or from the spawn">Check winnable</button>
             <button type="button" id="editor-record-solution" title="Ranked playtest: reach the goal to record the publish solution">Record solution</button>
         </div>
+        <div class="action-row" style="margin-top:6px">
+            <button type="button" id="editor-generate-section" title="Select two ramps/boxes (start, then end) and stamp a seeded, solvable section between them">Generate section</button>
+            <label title="Difficulty 1-5">D <select id="editor-gen-difficulty"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+            <label title="Seed (bumps after each stamp)">Seed <input type="number" id="editor-gen-seed" value="1" min="0" step="1" style="width:5em"></label>
+        </div>
         <label style="margin-top:8px;display:block">Import <input type="file" id="editor-import" accept=".json,application/json"></label>
         <label style="margin-top:8px;display:block">Import Workshop <input type="file" id="editor-import-workshop" accept=".json,.zip,application/json,application/zip"></label>
         <div class="action-row" style="margin-top:6px">

@@ -126,6 +126,33 @@ export async function fetchWorkshopMap(id: string): Promise<WorkshopMapRecord | 
     }
 }
 
+/** The server's daily course (`GET /v1/marbles/daily`): a generated map served as `workshop:<mapId>`. */
+export interface DailyCourse {
+    date: string;
+    mapId: string;
+    levelId: string;
+    title: string;
+    difficulty: string;
+    mapHash: string;
+    verifiedTimeSec: number;
+    verifiedSteps: number;
+    shareUrl: string;
+}
+
+/** Today's (or the given UTC day's) daily course, generated and verified by the server; null when unavailable. */
+export async function fetchDailyCourse(date?: string): Promise<DailyCourse | null> {
+    if (!getApiUrl()) return null;
+    try {
+        const res = await apiFetch(date ? `/v1/marbles/daily/${encodeURIComponent(date)}` : '/v1/marbles/daily');
+        if (!res?.ok) return null;
+        const body = (await res.json()) as DailyCourse;
+        return typeof body.mapId === 'string' ? body : null;
+    } catch (e) {
+        console.warn('[DAILY] Fetch failed:', e);
+        return null;
+    }
+}
+
 export interface PublishRequest {
     mapJson: string;
     solution: { marbleId: string; inputs: string; claimedSteps: number };
