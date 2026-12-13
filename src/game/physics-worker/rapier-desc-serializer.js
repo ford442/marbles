@@ -13,6 +13,7 @@ const SHAPE_TYPE = {
     cuboid: RAPIER.ShapeType?.Cuboid ?? 1,
     capsule: RAPIER.ShapeType?.Capsule ?? 2,
     trimesh: RAPIER.ShapeType?.TriMesh ?? 6,
+    convexPolyhedron: RAPIER.ShapeType?.ConvexPolyhedron ?? 9,
     cylinder: RAPIER.ShapeType?.Cylinder ?? 10,
     cone: RAPIER.ShapeType?.Cone ?? 11,
 };
@@ -79,11 +80,24 @@ function serializeShape(shape) {
         }
         case SHAPE_TYPE.trimesh: {
             const m = /** @type {RAPIER.TriMesh} */ (shape);
-            return {
+            /** @type {import('./protocol.js').ColliderShapeDescriptor} */
+            const out = {
                 type: 'trimesh',
                 vertices: Array.from(m.vertices),
                 indices: Array.from(m.indices),
             };
+            // Flags (e.g. FIX_INTERNAL_EDGES on baked track colliders) change contacts: keep them.
+            if (m.flags) out.flags = m.flags;
+            return out;
+        }
+        case SHAPE_TYPE.convexPolyhedron: {
+            // A desc made by ColliderDesc.convexHull(points): the worker reruns
+            // the same hull computation on the same points (same Rapier WASM).
+            const c = /** @type {RAPIER.ConvexPolyhedron} */ (shape);
+            if (c.indices) {
+                throw new Error('[PhysicsWorker] convexMesh (explicit hull indices) is not supported; use ColliderDesc.convexHull');
+            }
+            return { type: 'convexHull', vertices: Array.from(c.vertices) };
         }
         default:
             throw new Error(

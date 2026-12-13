@@ -1077,9 +1077,18 @@
           "enum": [
             "trimesh",
             "convexHull",
+            "hulls",
+            "auto",
             "none"
           ],
-          "description": "Rapier collider type for imported mesh (default: trimesh)"
+          "description": "Collider for an imported mesh (default: trimesh). hulls = V-HACD convex decomposition; auto = the collisionMesh / *_col node if present, else a welded + simplified trimesh for a static zone and hulls for a kinematic one. hulls and auto need a bakedCollider (npm run level:lab -- <map> --bake --write, or the editor); without one the runtime uses a welded trimesh and the headless verifier a box."
+        },
+        "collisionMesh": {
+          "type": "string",
+          "description": "Name of the glTF node (or mesh) to collide with instead of the render mesh. Hidden from rendering. Without it, nodes named *_col are used."
+        },
+        "bakedCollider": {
+          "$ref": "#/definitions/bakedCollider"
         },
         "scale": {
           "type": "number",
@@ -1197,6 +1206,128 @@
         }
       },
       "description": "Prebuilt zone stamp (any registered non-primitive type)"
+    },
+    "bakedCollider": {
+      "type": "object",
+      "description": "Collider geometry baked at author time from a model zone's GLB (src/mesh-tools/bake.ts). The game, ranked replays and the server verifier build colliders from it directly, so they never run V-HACD or meshoptimizer. Vertices are in model space with the zone's scale applied. The body takes pos and rotY.",
+      "required": [
+        "version",
+        "kind",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "trimesh",
+            "hulls"
+          ]
+        },
+        "source": {
+          "type": "object",
+          "description": "What the bake was made from. A bake whose source no longer matches the zone is stale (level-lab and the editor re-bake it).",
+          "required": [
+            "glbHash",
+            "scale",
+            "collider"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "glbHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "description": "FNV-1a 64 of the GLB bytes"
+            },
+            "scale": {
+              "type": "number"
+            },
+            "collider": {
+              "type": "string",
+              "enum": [
+                "trimesh",
+                "convexHull",
+                "hulls",
+                "auto"
+              ]
+            },
+            "collisionMesh": {
+              "type": "string"
+            },
+            "kinematic": {
+              "type": "boolean"
+            },
+            "nodes": {
+              "type": "array",
+              "description": "Node / mesh names the collider was built from",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tool": {
+              "type": "string",
+              "description": "mesh_tools version, or js-weld when baked without the WASM"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "trimesh": {
+          "type": "object",
+          "required": [
+            "vertices",
+            "indices"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "vertices": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "indices": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "flags": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Rapier TriMeshFlags (144 = FIX_INTERNAL_EDGES)"
+            }
+          }
+        },
+        "hulls": {
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "required": [
+              "vertices"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "vertices": {
+                "type": "array",
+                "description": "Hull points (Rapier recomputes the hull); at least 4 xyz triples",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "boostPadZone": {
       "type": "object",

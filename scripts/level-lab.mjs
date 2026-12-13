@@ -13,6 +13,10 @@
  *                                                                 # drive waypoints, print a solution
  *   add --write to a --greedy / --waypoints run to store the solution (inputs + par) in the map file
  *   npm run level:lab -- --dev neon_drift_run                     # a DEV_LEVELS entry instead of a file
+ *   npm run level:lab -- assets/maps/x.json --catch [--seconds 60] # wall-catch events on model trimeshes (weaving autopilot)
+ *   npm run level:lab -- assets/maps/x.json --bake [--write]      # bake model-zone colliders (bakedCollider)
+ *                                                                 # with mesh_tools (meshoptimizer + V-HACD); the checks
+ *                                                                 # below then run on the baked colliders
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -100,6 +104,60 @@ function record(res) {
     return solution;
 }
 
+// ── Model-zone colliders: report stale bakes, bake with --bake ───────────────
+{
+    const modelZones = (level.zones || [])
+        .map((zone, index) => ({ zone: /** @type {import('../src/mesh-tools/bake.ts').BakeableZone & { type?: string }} */ (zone), index }))
+        .filter(({ zone }) => zone.type === 'model' && zone.model);
+    if (modelZones.length) {
+        const { bakeModelCollider, bakeStaleReason, colliderNeedsBake, fnv1a64 } = await import('../src/mesh-tools/bake.ts');
+        const { resolveAssetModelPath } = await import('../src/assets/model-paths.js');
+        const bake = flag('--bake');
+        const tools = bake ? await (await import('../src/mesh-tools/mesh-tools.ts')).loadMeshTools() : null;
+        if (bake) console.log(tools ? `  mesh tools: ${tools.version}` : '  mesh tools unavailable (run npm run build:wasm): JS weld only');
+        let text = file ? fs.readFileSync(file, 'utf8') : '';
+        let changed = false;
+        for (const { zone, index } of modelZones) {
+            const ref = zone.model ?? '';
+            /** @type {Uint8Array | null} */
+            let glb = null;
+            if (ref.startsWith('data:')) glb = Uint8Array.from(atob(ref.slice(ref.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+            else {
+                const p = resolveAssetModelPath(ref);
+                if (p && fs.existsSync(p)) glb = fs.readFileSync(p);
+            }
+            const where = `zone ${index} (${ref.startsWith('data:') ? 'embedded GLB' : ref})`;
+            if (!glb) {
+                console.log(`✗ ${where}: model file not found`);
+                continue;
+            }
+            const stale = bakeStaleReason(zone, fnv1a64(glb));
+            if (!bake) {
+                if (stale && (zone.bakedCollider || colliderNeedsBake(zone))) {
+                    console.log(`✗ ${where}: collider "${zone.collider}" bake is stale (${stale}); run with --bake --write`);
+                } else if (!stale) console.log(`✓ ${where}: baked ${zone.bakedCollider?.kind} collider is current`);
+                continue;
+            }
+            try {
+                const res = await bakeModelCollider(glb, zone, tools);
+                if (!res) continue;
+                zone.bakedCollider = res.bake;
+                console.log(`✓ ${where}: baked ${res.bake.kind}${stale ? '' : ' (unchanged inputs)'}\n    ${res.notes.join('\n    ')}`);
+                if (file && flag('--write')) {
+                    text = (await import('../src/mesh-tools/map-splice.ts')).spliceZoneField(text, index, 'bakedCollider', res.bake);
+                    changed = true;
+                }
+            } catch (err) {
+                console.log(`✗ ${where}: bake failed: ${err instanceof Error ? err.message : err}`);
+            }
+        }
+        if (changed && file) {
+            fs.writeFileSync(file, text);
+            console.log(`  wrote bakedCollider to ${file}`);
+        }
+    }
+}
+
 /** @param {XYZ} p */
 const fmt = (p) => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`;
 console.log(`▶ ${label} — ${level.name}`);
@@ -157,6 +215,16 @@ if (wpIdx >= 0) {
     console.log(res.reached
         ? `✓ autopilot reached the goal in ${res.timeSec.toFixed(2)} s (${res.inputs.length} segments):\n"solution": ${JSON.stringify(record(res))}`
         : `✗ autopilot stopped at ${fmt(res.final)} on leg ${res.leg} after ${res.timeSec.toFixed(2)} s`);
+}
+
+if (flag('--catch')) {
+    const { measureWallCatches } = await import('../src/game/headless/wall-catch.js');
+    const i = args.indexOf('--seconds');
+    const seconds = i >= 0 ? Number(args[i + 1]) : 60;
+    const r = measureWallCatches(await buildHeadlessLevel(level), level, { seconds });
+    console.log(`${r.events ? '✗' : '✓'} wall-catch: ${r.events} event(s) in ${seconds} s (${r.catchSteps} steps; `
+        + `${r.contactSteps} steps on model trimeshes; ${r.runs} run(s), ${r.goals} at the goal; ${r.stepMs.toFixed(4)} ms/step`
+        + `${r.events ? `; worst normal error ${r.worstDeg.toFixed(1)}°` : ''})`);
 }
 
 if (flag('--coast')) {

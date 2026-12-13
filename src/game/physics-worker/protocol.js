@@ -125,7 +125,8 @@ export const WORKER_MSG = /** @type {const} */ ({
  * @typedef {{ type: 'ball' | 'sensor_ball', radius?: number | undefined }
  *   | { type: 'cuboid', halfExtents?: WireVec3Tuple | undefined }
  *   | { type: 'capsule' | 'cylinder' | 'cone', halfHeight: number, radius: number }
- *   | { type: 'trimesh', vertices: ArrayLike<number>, indices: ArrayLike<number> }} ColliderShapeDescriptor
+ *   | { type: 'trimesh', vertices: ArrayLike<number>, indices: ArrayLike<number>, flags?: number }
+ *   | { type: 'convexHull', vertices: ArrayLike<number> }} ColliderShapeDescriptor
  */
 
 /**

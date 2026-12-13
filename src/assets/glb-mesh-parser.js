@@ -7,7 +7,11 @@
 const GLB_MAGIC = 0x46546c67;
 
 /**
- * @typedef {{ positions: Float32Array, indices: Uint32Array, name?: string }} ParsedMesh
+ * One triangle primitive, in scene space: its node's world transform (TRS or
+ * matrix, parents included) is already applied, and a mirroring transform
+ * has its winding flipped back. `nodeName` is the glTF node that instances
+ * it (absent when the file has no node hierarchy).
+ * @typedef {{ positions: Float32Array, indices: Uint32Array, name?: string, nodeName?: string }} ParsedMesh
  */
 
 /**
@@ -17,7 +21,11 @@ const GLB_MAGIC = 0x46546c67;
  * @typedef {{ byteOffset?: number, byteStride?: number }} GltfBufferView
  * @typedef {{ mode?: number, indices?: number, attributes?: { POSITION?: number } }} GltfPrimitive
  * @typedef {{ name?: string, primitives?: GltfPrimitive[] }} GltfMesh
- * @typedef {{ meshes?: GltfMesh[], accessors?: GltfAccessor[], bufferViews?: GltfBufferView[] }} GltfJson
+ * @typedef {{ name?: string, mesh?: number, children?: number[], matrix?: number[],
+ *   translation?: number[], rotation?: number[], scale?: number[] }} GltfNode
+ * @typedef {{ nodes?: number[] }} GltfScene
+ * @typedef {{ meshes?: GltfMesh[], accessors?: GltfAccessor[], bufferViews?: GltfBufferView[],
+ *   nodes?: GltfNode[], scenes?: GltfScene[], scene?: number }} GltfJson
  */
 
 /** @typedef {Float32ArrayConstructor | Uint32ArrayConstructor} AccessorArrayType */
@@ -56,31 +64,138 @@ export function parseGlbMeshes(buffer) {
     /** @type {ParsedMesh[]} */
     const meshes = [];
     const gltfMeshes = json.meshes || [];
-    for (let meshIndex = 0; meshIndex < gltfMeshes.length; meshIndex++) {
+    /** @param {number} meshIndex @param {Float64Array | null} world @param {string | undefined} nodeName */
+    const emitMesh = (meshIndex, world, nodeName) => {
         const mesh = gltfMeshes[meshIndex];
-        if (!mesh) continue;
+        if (!mesh) return;
         for (const primitive of mesh.primitives || []) {
             if (primitive.mode !== undefined && primitive.mode !== 4) continue;
-            const positions = /** @type {Float32Array | null} */ (
+            const raw = /** @type {Float32Array | null} */ (
                 readAccessor(json, bin, primitive.attributes?.POSITION, Float32Array)
             );
             // A primitive without POSITION is skipped (previously this threw on
             // positions.length when it also had no indices).
-            if (!positions) continue;
-            const indices = primitive.indices !== undefined
+            if (!raw) continue;
+            let indices = primitive.indices !== undefined
                 ? /** @type {Uint32Array | null} */ (readAccessor(json, bin, primitive.indices, Uint32Array))
-                : generateSequentialIndices(positions.length / 3);
-            if (!indices || positions.length < 9) continue;
-            meshes.push({
-                name: mesh.name || `mesh_${meshIndex}`,
-                positions,
-                indices,
-            });
+                : generateSequentialIndices(raw.length / 3);
+            if (!indices || raw.length < 9) continue;
+            let positions = raw;
+            if (world) {
+                positions = applyMatrix(raw, world);
+                if (determinant3(world) < 0) indices = flipWinding(indices);
+            }
+            /** @type {ParsedMesh} */
+            const parsed = { name: mesh.name || `mesh_${meshIndex}`, positions, indices };
+            if (nodeName !== undefined) parsed.nodeName = nodeName;
+            meshes.push(parsed);
         }
+    };
+
+    const nodes = json.nodes || [];
+    if (nodes.length) {
+        // Walk the default scene (or every root when there is no scene list).
+        const scene = json.scenes?.[json.scene ?? 0];
+        const roots = scene?.nodes ?? rootNodes(nodes);
+        /** @type {Set<number>} */
+        const visiting = new Set();
+        /** @param {number} index @param {Float64Array | null} parent */
+        const visit = (index, parent) => {
+            const node = nodes[index];
+            if (!node || visiting.has(index)) return; // malformed: a cycle
+            visiting.add(index);
+            const local = nodeMatrix(node);
+            const world = local ? (parent ? multiply(parent, local) : local) : parent;
+            if (node.mesh !== undefined) emitMesh(node.mesh, world, node.name ?? `node_${index}`);
+            for (const child of node.children || []) visit(child, world);
+            visiting.delete(index);
+        };
+        for (const root of roots) visit(root, null);
+    } else {
+        for (let meshIndex = 0; meshIndex < gltfMeshes.length; meshIndex++) emitMesh(meshIndex, null, undefined);
     }
 
     if (meshes.length === 0) throw new Error('GLB contains no triangle meshes');
     return meshes;
+}
+
+/** @param {GltfNode[]} nodes @returns {number[]} nodes nobody lists as a child */
+function rootNodes(nodes) {
+    const isChild = new Set(nodes.flatMap((n) => n.children || []));
+    return nodes.map((_, i) => i).filter((i) => !isChild.has(i));
+}
+
+/**
+ * The node's local transform as a column-major 4x4, or null for identity.
+ * @param {GltfNode} node
+ * @returns {Float64Array | null}
+ */
+export function nodeMatrix(node) {
+    if (Array.isArray(node.matrix) && node.matrix.length === 16) {
+        const m = Float64Array.from(node.matrix);
+        return isIdentity(m) ? null : m;
+    }
+    const [tx, ty, tz] = node.translation ?? [0, 0, 0];
+    const [qx, qy, qz, qw] = node.rotation ?? [0, 0, 0, 1];
+    const [sx, sy, sz] = node.scale ?? [1, 1, 1];
+    const x = qx ?? 0; const y = qy ?? 0; const z = qz ?? 0; const w = qw ?? 1;
+    const m = new Float64Array([
+        (1 - 2 * (y * y + z * z)) * (sx ?? 1), 2 * (x * y + z * w) * (sx ?? 1), 2 * (x * z - y * w) * (sx ?? 1), 0,
+        2 * (x * y - z * w) * (sy ?? 1), (1 - 2 * (x * x + z * z)) * (sy ?? 1), 2 * (y * z + x * w) * (sy ?? 1), 0,
+        2 * (x * z + y * w) * (sz ?? 1), 2 * (y * z - x * w) * (sz ?? 1), (1 - 2 * (x * x + y * y)) * (sz ?? 1), 0,
+        tx ?? 0, ty ?? 0, tz ?? 0, 1,
+    ]);
+    return isIdentity(m) ? null : m;
+}
+
+/** @param {Float64Array} m */
+function isIdentity(m) {
+    for (let i = 0; i < 16; i++) if (m[i] !== (i % 5 === 0 ? 1 : 0)) return false;
+    return true;
+}
+
+/** Column-major a * b. @param {Float64Array} a @param {Float64Array} b */
+function multiply(a, b) {
+    const out = new Float64Array(16);
+    for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < 4; r++) {
+            let v = 0;
+            for (let k = 0; k < 4; k++) v += (a[k * 4 + r] ?? 0) * (b[c * 4 + k] ?? 0);
+            out[c * 4 + r] = v;
+        }
+    }
+    return out;
+}
+
+/** @param {Float64Array} m */
+function determinant3(m) {
+    const a = m[0] ?? 0; const b = m[4] ?? 0; const c = m[8] ?? 0;
+    const d = m[1] ?? 0; const e = m[5] ?? 0; const f = m[9] ?? 0;
+    const g = m[2] ?? 0; const h = m[6] ?? 0; const i = m[10] ?? 0;
+    return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+}
+
+/** @param {Float32Array} positions @param {Float64Array} m */
+function applyMatrix(positions, m) {
+    const out = new Float32Array(positions.length);
+    for (let i = 0; i < positions.length; i += 3) {
+        const x = positions[i] ?? 0; const y = positions[i + 1] ?? 0; const z = positions[i + 2] ?? 0;
+        out[i] = (m[0] ?? 0) * x + (m[4] ?? 0) * y + (m[8] ?? 0) * z + (m[12] ?? 0);
+        out[i + 1] = (m[1] ?? 0) * x + (m[5] ?? 0) * y + (m[9] ?? 0) * z + (m[13] ?? 0);
+        out[i + 2] = (m[2] ?? 0) * x + (m[6] ?? 0) * y + (m[10] ?? 0) * z + (m[14] ?? 0);
+    }
+    return out;
+}
+
+/** @param {Uint32Array} indices */
+function flipWinding(indices) {
+    const out = new Uint32Array(indices.length);
+    for (let t = 0; t + 2 < indices.length; t += 3) {
+        out[t] = indices[t] ?? 0;
+        out[t + 1] = indices[t + 2] ?? 0;
+        out[t + 2] = indices[t + 1] ?? 0;
+    }
+    return out;
 }
 
 /**
@@ -278,4 +393,44 @@ export function computeMeshBounds(positions) {
         halfExtent: [hx, hy, hz],
         radius: Math.hypot(hx, hy, hz),
     };
+}
+
+/** Node names that mark collision-only geometry (`Track_col`, `wall_COL`…). */
+export const COLLISION_NODE_SUFFIX = /_col$/i;
+
+/**
+ * The meshes a model zone collides with. In order of preference:
+ *   1. `collisionMesh`: the node or mesh with that name,
+ *   2. every node named `*_col`,
+ *   3. the render meshes.
+ * Collision-only meshes (1 and 2) are never rendered (`collisionOnlyNames`).
+ * @param {ParsedMesh[]} meshes
+ * @param {string | undefined} collisionMesh
+ * @returns {{ meshes: ParsedMesh[], names: string[], authored: boolean }}
+ */
+export function selectCollisionMeshes(meshes, collisionMesh) {
+    const label = (/** @type {ParsedMesh} */ m) => m.nodeName ?? m.name ?? '';
+    if (collisionMesh) {
+        const named = meshes.filter((m) => m.nodeName === collisionMesh || m.name === collisionMesh);
+        if (named.length) return { meshes: named, names: [...new Set(named.map(label))], authored: true };
+        console.warn(`[TRACK] collisionMesh "${collisionMesh}" not found in model; using the render mesh`);
+    }
+    const colNodes = meshes.filter((m) => COLLISION_NODE_SUFFIX.test(m.nodeName ?? m.name ?? ''));
+    if (colNodes.length) return { meshes: colNodes, names: [...new Set(colNodes.map(label))], authored: true };
+    const render = meshes.filter((m) => !(collisionMesh && (m.nodeName === collisionMesh || m.name === collisionMesh)));
+    return { meshes: render, names: [...new Set(render.map(label))], authored: false };
+}
+
+/**
+ * Node names to hide from rendering: `collisionMesh` and every `*_col` node.
+ * @param {ParsedMesh[]} meshes
+ * @param {string | undefined} collisionMesh
+ */
+export function collisionOnlyNames(meshes, collisionMesh) {
+    const names = new Set(collisionMesh ? [collisionMesh] : []);
+    for (const m of meshes) {
+        const n = m.nodeName ?? m.name;
+        if (n && COLLISION_NODE_SUFFIX.test(n)) names.add(n);
+    }
+    return [...names];
 }

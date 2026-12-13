@@ -122,6 +122,10 @@ jobs:
       - name: Build WASM (Debug/ASan smoke)
         run: npm run build:wasm:debug
 
+      # mesh_tools (meshoptimizer + V-HACD) under AddressSanitizer.
+      - name: mesh_tools checks under ASan
+        run: MESH_TOOLS_WASM_DIR=wasm/build-debug node --experimental-strip-types --no-warnings tests/test_mesh_tools_parity.js
+
   build:
     name: Build and bundle budget
     runs-on: ubuntu-latest
@@ -153,6 +157,8 @@ jobs:
             dist/
             public/wasm/marble_physics.js
             public/wasm/marble_physics.wasm
+            public/wasm/mesh_tools.js
+            public/wasm/mesh_tools.wasm
           retention-days: 7
 
   e2e-smoke:
