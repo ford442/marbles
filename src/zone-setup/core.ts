@@ -1,7 +1,7 @@
 import { dispatchZone } from './registry.js';
 import type { DispatchZone, ZoneDispatchHost } from './registry.js';
 import { toVec3 } from './primitives.ts';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 
 const DEFAULT_REVERB_RADIUS = 20;
 

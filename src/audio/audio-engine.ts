@@ -1,14 +1,13 @@
-// @ts-check
 /**
  * Marble Audio System - Procedural Clink Synthesis & Audio Pipeline Orchestrator
  * Uses Web Audio API for zero-dependency, high-performance sound generation.
  */
 
-import { VoicePool } from './audio/voice-pool.ts';
-import { loadSoundBank, getSoundDef, getSynthesisProfile, resolveSynthesisProfile, soundProperties } from './audio/sound-bank.ts';
-import { resolveCollisionSound } from './audio/collision-matrix.ts';
-import { MusicManager } from './audio/music-manager.ts';
-import { synthesizeSurfaceHit } from './audio/surface-synth.ts';
+import { VoicePool } from './voice-pool.ts';
+import { loadSoundBank, getSoundDef, getSynthesisProfile, resolveSynthesisProfile, soundProperties } from './sound-bank.ts';
+import { resolveCollisionSound } from './collision-matrix.ts';
+import { MusicManager } from './music-manager.ts';
+import { synthesizeSurfaceHit } from './surface-synth.ts';
 import {
     synthesizeClink,
     synthesizeBoost,
@@ -18,45 +17,41 @@ import {
     synthesizeJump,
     synthesizeTrick,
     synthesizeStomp,
-} from './audio/procedural-sfx.ts';
-import { RollingSoundManager } from './audio/rolling-sound.ts';
-import { playSpatialBuffer } from './audio/spatial-audio.ts';
-import { ReverbZoneManager } from './audio/reverb-zones.ts';
+} from './procedural-sfx.ts';
+import { RollingSoundManager } from './rolling-sound.ts';
+import { playSpatialBuffer } from './spatial-audio.ts';
+import { ReverbZoneManager } from './reverb-zones.ts';
 
-/** @typedef {import('@dimforge/rapier3d-compat').RigidBody} RigidBody */
-/** @typedef {import('./audio/sound-bank.ts').SoundDef} SoundDef */
-/** @typedef {import('./audio/sound-bank.ts').SoundBankSource} SoundBankSource */
-/** @typedef {import('./audio/collision-matrix.ts').CollisionMatrix} CollisionMatrix */
-/** @typedef {import('./audio/rolling-sound.ts').RollingSound} RollingSound */
-/** @typedef {import('./audio/reverb-zones.ts').ReverbConfig} ReverbConfig */
-/** @typedef {import('./audio/spatial-audio.ts').SpatialPlayOptions} SpatialPlayOptions */
-/** @typedef {{ x: number, y: number, z: number }} AudioPosition */
-/** @typedef {'bomb'|'missile'|'blink'|'teleport'|'emp'|'jump'|'goal'} AbilitySoundId */
+import type { RigidBody } from '@dimforge/rapier3d-compat';
+import type { SoundDef, SoundBankSource } from './sound-bank.ts';
+import type { CollisionMatrix } from './collision-matrix.ts';
+import type { RollingSound } from './rolling-sound.ts';
+import type { ReverbConfig } from './reverb-zones.ts';
+import type { SpatialPlayOptions } from './spatial-audio.ts';
 
-/**
- * Options for `MarbleAudio.playCollision`.
- * @typedef {object} CollisionSoundOptions
- * @property {number} velocity
- * @property {number} [radius]
- * @property {string} [marbleMaterial]
- * @property {string} [surfaceMaterial]
- * @property {string} [id]
- * @property {AudioPosition | null} [position]
- * @property {number} [dopplerRate]
- */
+export type AudioPosition = { x: number; y: number; z: number };
+export type AbilitySoundId = 'bomb' | 'missile' | 'blink' | 'teleport' | 'emp' | 'jump' | 'goal';
+
+/** Options for `MarbleAudio.playCollision`. */
+export interface CollisionSoundOptions {
+    velocity: number;
+    radius?: number;
+    marbleMaterial?: string;
+    surfaceMaterial?: string;
+    id?: string;
+    position?: AudioPosition | null;
+    dopplerRate?: number;
+}
 
 /**
  * `AudioContext` constructor, falling back to the prefixed one on old Safari.
- * @returns {typeof AudioContext | undefined}
  */
-function getAudioContextCtor() {
-    /** @type {typeof globalThis & { webkitAudioContext?: typeof AudioContext }} */
-    const w = window;
+function getAudioContextCtor(): typeof AudioContext | undefined {
+    const w: typeof globalThis & { webkitAudioContext?: typeof AudioContext } = window;
     return w.AudioContext || w.webkitAudioContext;
 }
 
-/** @type {Readonly<Record<AbilitySoundId, string>>} */
-const ABILITY_SOUND_IDS = {
+const ABILITY_SOUND_IDS: Readonly<Record<AbilitySoundId, string>> = {
     bomb: 'ability_bomb',
     missile: 'ability_missile',
     blink: 'ability_blink',
@@ -67,61 +62,47 @@ const ABILITY_SOUND_IDS = {
 };
 
 export class MarbleAudio {
-    constructor() {
-        /** @type {AudioContext | null} */
-        this.ctx = null;
-        this.enabled = false;
-        /** @type {Map<string, number>} */
-        this.cooldowns = new Map(); // Prevent audio spam
-        /** @type {GainNode | null} */
-        this.masterGain = null;
-        /** @type {BiquadFilterNode | null} Created by `init()`. */
-        this.masterFilter = null;
-        this.muted = false;
-        this._volume = 0.4; // Default volume
+    ctx: AudioContext | null = null;
+    enabled = false;
+    /** Prevent audio spam. */
+    cooldowns = new Map<string, number>();
+    masterGain: GainNode | null = null;
+    /** Created by `init()`. */
+    masterFilter: BiquadFilterNode | null = null;
+    muted = false;
+    _volume = 0.4; // Default volume
 
-        // Volume controls for different audio categories
-        this._masterVolume = 0.8;
-        this._sfxVolume = 0.7;
-        this._musicVolume = 0.5;
+    // Volume controls for different audio categories
+    _masterVolume = 0.8;
+    _sfxVolume = 0.7;
+    _musicVolume = 0.5;
 
-        // Material type mappings for different surface sounds
-        /** @type {Map<number, string>} Rapier body handle → surface material. */
-        this.materialTypes = new Map();
+    /** Rapier body handle → surface material. */
+    materialTypes = new Map<number, string>();
 
-        this.voicePool = new VoicePool(28);
-        /** @type {Map<string, SoundDef> | null} */
-        this.soundDefs = null;
-        /** @type {Map<string, AudioBuffer> | null} */
-        this.soundBuffers = null;
-        /** @type {CollisionMatrix | null} */
-        this.collisionMatrix = null;
-        /** @type {GainNode | null} */
-        this.sfxGain = null;
-        /** @type {GainNode | null} */
-        this.musicGain = null;
-        /** @type {MusicManager | null} */
-        this.musicManager = null;
-        this.rollingManager = new RollingSoundManager();
-        this._paused = false;
-        this._focusActive = false;
-        /** @type {number | null} */
-        this._savedMasterVolume = null;
-        this.reverbZones = new ReverbZoneManager();
-    }
+    voicePool = new VoicePool(28);
+    soundDefs: Map<string, SoundDef> | null = null;
+    soundBuffers: Map<string, AudioBuffer> | null = null;
+    collisionMatrix: CollisionMatrix | null = null;
+    sfxGain: GainNode | null = null;
+    musicGain: GainNode | null = null;
+    musicManager: MusicManager | null = null;
+    rollingManager = new RollingSoundManager();
+    _paused = false;
+    _focusActive = false;
+    _savedMasterVolume: number | null = null;
+    reverbZones = new ReverbZoneManager();
 
-    /** @returns {GainNode | null} SFX output bus */
-    get sfxBus() {
+    /** SFX output bus */
+    get sfxBus(): GainNode | null {
         return this.sfxGain || this.masterGain;
     }
 
-    /** @returns {Map<string, RollingSound>} */
-    get rollingSounds() {
+    get rollingSounds(): Map<string, RollingSound> {
         return this.rollingManager.sounds;
     }
 
-    /** @param {Map<string, RollingSound>} val */
-    set rollingSounds(val) {
+    set rollingSounds(val: Map<string, RollingSound>) {
         if (this.rollingManager) {
             this.rollingManager.sounds = val;
         }
@@ -129,10 +110,10 @@ export class MarbleAudio {
 
     /**
      * Register a physics body with a material type for collision sounds
-     * @param {RigidBody} body - The physics body
-     * @param {string} [material='wood'] - 'wood', 'metal', 'concrete', 'glass'
+     * @param body The physics body
+     * @param material 'wood', 'metal', 'concrete', 'glass'
      */
-    registerBodyMaterial(body, material = 'wood') {
+    registerBodyMaterial(body: RigidBody, material = 'wood') {
         if (body && body.handle !== undefined) {
             this.materialTypes.set(body.handle, material);
         }
@@ -140,10 +121,10 @@ export class MarbleAudio {
 
     /**
      * Get material type for a body
-     * @param {number} handle - Body handle from Rapier
-     * @returns {string} Material type
+     * @param handle Body handle from Rapier
+     * @returns Material type
      */
-    getMaterial(handle) {
+    getMaterial(handle: number): string {
         return this.materialTypes.get(handle) || 'wood';
     }
 
@@ -198,9 +179,8 @@ export class MarbleAudio {
 
     /**
      * Set focus mode audio effect (muffled sound)
-     * @param {boolean} active
      */
-    setFocus(active) {
+    setFocus(active: boolean) {
         if (!this.masterFilter || !this.ctx) return;
         this._focusActive = !!active;
 
@@ -217,9 +197,8 @@ export class MarbleAudio {
 
     /**
      * Pause duck — lowers SFX without destroying saved master volume.
-     * @param {boolean} paused
      */
-    setPaused(paused) {
+    setPaused(paused: boolean) {
         this._paused = !!paused;
         this._applySfxDuck();
         if (this.musicManager) {
@@ -246,12 +225,12 @@ export class MarbleAudio {
 
     /**
      * Generate a marble clink sound
-     * @param {number} velocity - Impact velocity (0-20)
-     * @param {number} [radius=0.5] - Marble radius (0.3-0.8) - affects pitch
-     * @param {string} [id='default'] - Marble identifier for cooldown tracking
-     * @param {number} [dopplerRate=1] - Playback-rate multiplier from relative marble/camera motion
+     * @param velocity Impact velocity (0-20)
+     * @param radius Marble radius (0.3-0.8) - affects pitch
+     * @param id Marble identifier for cooldown tracking
+     * @param dopplerRate Playback-rate multiplier from relative marble/camera motion
      */
-    playClink(velocity, radius = 0.5, id = 'default', dopplerRate = 1) {
+    playClink(velocity: number, radius: number = 0.5, id: string = 'default', dopplerRate: number = 1) {
         if (!this.enabled || !this.ctx) return;
         synthesizeClink(this.ctx, this.sfxBus, this.cooldowns, velocity, radius, id, dopplerRate);
     }
@@ -266,19 +245,18 @@ export class MarbleAudio {
 
     /**
      * Play a wall/floor hit sound (deeper, thuddier)
-     * @param {number} velocity - Impact velocity
-     * @param {string} [material='wood'] - 'wood', 'metal', 'concrete'
+     * @param velocity Impact velocity
+     * @param material 'wood', 'metal', 'concrete'
      */
-    playThud(velocity, material = 'wood') {
+    playThud(velocity: number, material = 'wood') {
         if (!this.enabled || !this.ctx) return;
         synthesizeThud(this.ctx, this.sfxBus, velocity, material);
     }
 
     /**
      * Play goal completion sound (pleasant chime)
-     * @param {{ x: number, y: number, z: number } | null} [position=null]
      */
-    playGoal(position = null) {
+    playGoal(position: AudioPosition | null = null) {
         if (!this.enabled || !this.ctx) return;
         synthesizeGoal(this.ctx, this.sfxBus, position);
     }
@@ -301,9 +279,9 @@ export class MarbleAudio {
 
     /**
      * Set master volume
-     * @param {number} vol - 0.0 to 1.0
+     * @param vol 0.0 to 1.0
      */
-    setVolume(vol) {
+    setVolume(vol: number) {
         this._volume = Math.max(0, Math.min(1, vol));
         if (this.masterGain && !this.muted) {
             this.masterGain.gain.value = this._volume * this._masterVolume;
@@ -312,27 +290,24 @@ export class MarbleAudio {
 
     /**
      * Set master volume (0.0 to 1.0)
-     * @param {number} vol
      */
-    setMasterVolume(vol) {
+    setMasterVolume(vol: number) {
         this._masterVolume = Math.max(0, Math.min(1, vol));
         this.updateGain();
     }
 
     /**
      * Set SFX volume (0.0 to 1.0)
-     * @param {number} vol
      */
-    setSFXVolume(vol) {
+    setSFXVolume(vol: number) {
         this._sfxVolume = Math.max(0, Math.min(1, vol));
         this._applySfxDuck();
     }
 
     /**
      * Set music volume (0.0 to 1.0)
-     * @param {number} vol
      */
-    setMusicVolume(vol) {
+    setMusicVolume(vol: number) {
         this._musicVolume = Math.max(0, Math.min(1, vol));
         if (this.musicGain && this.ctx) {
             this.musicGain.gain.setTargetAtTime(this._musicVolume, this.ctx.currentTime, 0.05);
@@ -351,9 +326,9 @@ export class MarbleAudio {
 
     /**
      * Toggle mute state
-     * @returns {boolean} New mute state
+     * @returns New mute state
      */
-    toggleMute() {
+    toggleMute(): boolean {
         this.muted = !this.muted;
         if (this.masterGain) {
             this.masterGain.gain.value = this.muted ? 0 : (this._volume || 0.4) * this._masterVolume;
@@ -363,9 +338,8 @@ export class MarbleAudio {
 
     /**
      * Load sound bank + collision matrix from AssetRegistry (call after registry boot).
-     * @param {SoundBankSource | null | undefined} registry
      */
-    async loadFromRegistry(registry) {
+    async loadFromRegistry(registry: SoundBankSource | null | undefined) {
         if (!registry) return;
         try {
             const bank = await loadSoundBank(registry);
@@ -378,12 +352,7 @@ export class MarbleAudio {
         }
     }
 
-    /**
-     * @param {number} x
-     * @param {number} y
-     * @param {number} z
-     */
-    setListenerPosition(x, y, z) {
+    setListenerPosition(x: number, y: number, z: number) {
         if (!this.ctx?.listener?.positionX) return;
         // setTargetAtTime throws on NaN/Infinity, which would kill the frame loop.
         if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
@@ -397,11 +366,8 @@ export class MarbleAudio {
      * Register a spherical convolution-reverb trigger volume. The listener
      * must be within `radius` of `center` for `config` (decay/wetMix/preDelay)
      * to apply.
-     * @param {{ x: number, y: number, z: number }} center
-     * @param {number} radius
-     * @param {ReverbConfig} config
      */
-    registerReverbZone(center, radius, config) {
+    registerReverbZone(center: AudioPosition, radius: number, config: ReverbConfig) {
         this.reverbZones.registerZone(center, radius, config);
     }
 
@@ -409,11 +375,8 @@ export class MarbleAudio {
      * Re-evaluate which reverb zone (if any) the listener is inside and
      * crossfade the wet send accordingly. Call once per frame with the
      * camera/listener position.
-     * @param {number} x
-     * @param {number} y
-     * @param {number} z
      */
-    updateReverbZone(x, y, z) {
+    updateReverbZone(x: number, y: number, z: number) {
         this.reverbZones.update(x, y, z);
     }
 
@@ -424,7 +387,6 @@ export class MarbleAudio {
 
     /**
      * Material-aware collision with pitch variance from sound bank / matrix.
-     * @param {CollisionSoundOptions} options
      */
     playCollision({
         velocity,
@@ -434,7 +396,7 @@ export class MarbleAudio {
         id = 'collision',
         position = null,
         dopplerRate = 1,
-    }) {
+    }: CollisionSoundOptions) {
         if (!this.enabled || !this.ctx || this.muted) return;
 
         const resolved = resolveCollisionSound(this.collisionMatrix, marbleMaterial, surfaceMaterial);
@@ -469,10 +431,8 @@ export class MarbleAudio {
 
     /**
      * Centralized ability one-shots.
-     * @param {AbilitySoundId} abilityId
-     * @param {AudioPosition | null} [position]
      */
-    playAbility(abilityId, position = null) {
+    playAbility(abilityId: AbilitySoundId, position: AudioPosition | null = null) {
         const soundId = ABILITY_SOUND_IDS[abilityId];
         if (!soundId) return this._playAbilityProcedural(abilityId, position);
 
@@ -497,10 +457,9 @@ export class MarbleAudio {
     }
 
     /**
-     * @param {string} kind Ability id or the sound def's `synthesis.profile`.
-     * @param {AudioPosition | null} position
+     * @param kind Ability id or the sound def's `synthesis.profile`.
      */
-    _playAbilityProcedural(kind, position) {
+    _playAbilityProcedural(kind: string, position: AudioPosition | null) {
         switch (kind) {
             case 'stomp':
             case 'bomb':
@@ -532,17 +491,11 @@ export class MarbleAudio {
         synthesizeTrick(this.ctx, this.sfxBus, this._sfxVolume);
     }
 
-    /**
-     * @param {{ x: number, y: number, z: number }} position
-     */
-    playSpatialGoal(position) {
+    playSpatialGoal(position: AudioPosition) {
         this.playGoal(position);
     }
 
-    /**
-     * @param {string | undefined} chapter
-     */
-    setChapterMusic(chapter) {
+    setChapterMusic(chapter: string | undefined) {
         if (!this.musicManager || this.muted) return;
         this.musicManager.setVolume(this._musicVolume);
         this.musicManager.crossfadeToChapter(chapter);
@@ -552,23 +505,11 @@ export class MarbleAudio {
         this.musicManager?.stop();
     }
 
-    /**
-     * @param {AudioBuffer} buffer
-     * @param {SpatialPlayOptions} opts
-     */
-    _playBuffer(buffer, opts) {
+    _playBuffer(buffer: AudioBuffer, opts: SpatialPlayOptions) {
         playSpatialBuffer(this.ctx, this.sfxBus, this.voicePool, buffer, opts);
     }
 
-    /**
-     * @param {number} velocity
-     * @param {number} radius
-     * @param {string} surfaceMaterial
-     * @param {string} id
-     * @param {number} [volumeScale=1]
-     * @param {number} [dopplerRate=1]
-     */
-    _playSurfaceHitInternal(velocity, radius, surfaceMaterial, id, volumeScale = 1, dopplerRate = 1) {
+    _playSurfaceHitInternal(velocity: number, radius: number, surfaceMaterial: string, id: string, volumeScale: number = 1, dopplerRate: number = 1) {
         const token = { id };
         if (!this.voicePool.tryAcquire(token)) return;
         try {
@@ -580,13 +521,13 @@ export class MarbleAudio {
 
     /**
      * Play marble-to-surface collision sound
-     * @param {number} velocity - Impact velocity (0-30)
-     * @param {number} [radius=0.5] - Marble radius (affects pitch)
-     * @param {string} [surfaceMaterial='wood'] - 'wood', 'metal', 'concrete', 'glass'
-     * @param {string} [id='surface'] - Collision ID for cooldown
-     * @param {number} [dopplerRate=1] - Playback-rate multiplier from relative marble/camera motion
+     * @param velocity Impact velocity (0-30)
+     * @param radius Marble radius (affects pitch)
+     * @param surfaceMaterial 'wood', 'metal', 'concrete', 'glass'
+     * @param id Collision ID for cooldown
+     * @param dopplerRate Playback-rate multiplier from relative marble/camera motion
      */
-    playSurfaceHit(velocity, radius = 0.5, surfaceMaterial = 'wood', id = 'surface', dopplerRate = 1) {
+    playSurfaceHit(velocity: number, radius: number = 0.5, surfaceMaterial: string = 'wood', id: string = 'surface', dopplerRate: number = 1) {
         if (this.soundDefs) {
             this.playCollision({
                 velocity,
@@ -601,45 +542,38 @@ export class MarbleAudio {
         this._playSurfaceHitInternal(velocity, radius, surfaceMaterial, id, 1, dopplerRate);
     }
 
-    /**
-     * @param {number} velocity
-     * @param {number} radius
-     * @param {string} surfaceMaterial
-     * @param {number} [volumeScale=1]
-     * @param {number} [dopplerRate=1]
-     */
-    _synthesizeSurfaceHit(velocity, radius, surfaceMaterial, volumeScale = 1, dopplerRate = 1) {
+    _synthesizeSurfaceHit(velocity: number, radius: number, surfaceMaterial: string, volumeScale: number = 1, dopplerRate: number = 1) {
         if (!this.enabled || !this.ctx || this.muted) return;
         synthesizeSurfaceHit(this.ctx, this.sfxBus, velocity, radius, surfaceMaterial, volumeScale, dopplerRate);
     }
 
     /**
      * Start rolling sound for a marble
-     * @param {string} id - Marble identifier
-     * @param {number} [radius=0.5] - Marble radius (affects pitch)
-     * @param {string} [surfaceMaterial='wood'] - 'wood', 'metal', 'concrete'
+     * @param id Marble identifier
+     * @param radius Marble radius (affects pitch)
+     * @param surfaceMaterial 'wood', 'metal', 'concrete'
      */
-    startRolling(id, radius = 0.5, surfaceMaterial = 'wood') {
+    startRolling(id: string, radius: number = 0.5, surfaceMaterial: string = 'wood') {
         if (!this.enabled || !this.ctx || this.muted) return;
         this.rollingManager.startRolling(this.ctx, this.sfxBus, id, radius, surfaceMaterial);
     }
 
     /**
      * Update rolling sound based on marble velocity
-     * @param {string} id - Marble identifier
-     * @param {number} velocity - Current velocity
-     * @param {number} [angularVel=0] - Angular velocity (for texture variation)
-     * @param {number} [dopplerRate=1] - Playback-rate multiplier from relative marble/camera motion
+     * @param id Marble identifier
+     * @param velocity Current velocity
+     * @param angularVel Angular velocity (for texture variation)
+     * @param dopplerRate Playback-rate multiplier from relative marble/camera motion
      */
-    updateRolling(id, velocity, angularVel = 0, dopplerRate = 1) {
+    updateRolling(id: string, velocity: number, angularVel: number = 0, dopplerRate: number = 1) {
         this.rollingManager.updateRolling(this.ctx, id, velocity, angularVel, dopplerRate);
     }
 
     /**
      * Stop rolling sound for a marble
-     * @param {string} id - Marble identifier
+     * @param id Marble identifier
      */
-    stopRolling(id) {
+    stopRolling(id: string) {
         this.rollingManager.stopRolling(this.ctx, id);
     }
 

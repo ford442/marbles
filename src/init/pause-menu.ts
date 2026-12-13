@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import type { GameLogicLevelComplete } from '../game-logic/level-complete.ts';
 import type { InputSystemHost } from '../game/systems/input-system.ts';
 import type { LevelLoader } from '../game/systems/level-loader.ts';

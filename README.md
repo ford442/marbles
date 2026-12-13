@@ -42,22 +42,28 @@ Active repo layout: **[docs/PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md)**.
 
 ## Setup
 
-1. Install dependencies:
+1. Install dependencies (`npm ci` reproduces `package-lock.json` exactly):
 ```bash
-npm install
+npm ci
 ```
 
-2. Run development server:
+2. Check the environment (stale `node_modules`, Node version, emsdk pin, WASM and Filament artifacts). Run this first when `npm run dev` or `npm run typecheck` fails with a confusing missing-module error:
+```bash
+npm run doctor
+```
+`npm run dev` and `npm run typecheck` run the fast dependency part of it automatically.
+
+3. Run development server:
 ```bash
 npm run dev
 ```
 
-3. Build for production:
+4. Build for production:
 ```bash
 npm run build
 ```
 
-4. (Optional) Build the C++ WASM physics module:
+5. (Optional) Build the C++ WASM physics module:
 ```bash
 npm run build:wasm    # requires Emscripten SDK — see wasm/README.md
 ```

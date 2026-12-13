@@ -4,6 +4,8 @@
   "description": "A marble roller for web using Google Filament, Rapier.js",
   "type": "module",
   "scripts": {
+    "doctor": "node scripts/doctor.mjs",
+    "predev": "node scripts/doctor.mjs --deps",
     "dev": "vite",
     "build": "npm run build:wasm && vite build",
     "preview": "vite preview",
@@ -33,6 +35,7 @@
     "test:determinism": "node --experimental-strip-types --no-warnings tests/test_physics_determinism.js",
     "test:e2e:render-backend": "node tests/e2e/render-backend.cjs",
     "lint": "eslint src tests scripts --ext .js,.cjs,.mjs,.ts --ignore-pattern tests/e2e --quiet",
+    "pretypecheck": "node scripts/doctor.mjs --deps",
     "typecheck": "tsc --noEmit",
     "typecheck:coverage": "node scripts/ts-coverage.mjs",
     "level:lab": "node --experimental-strip-types --no-warnings scripts/level-lab.mjs"

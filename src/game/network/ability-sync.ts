@@ -1,4 +1,4 @@
-import { audio } from '../../audio.js';
+import { audio } from '../../audio/audio-engine.ts';
 import { quaternionToMat4 } from '../../math.ts';
 import { getMarblePhysics } from '../../wasm-bridge.js';
 import type { FilamentHandle } from '../../types/filament.ts';

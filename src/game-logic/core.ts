@@ -1,4 +1,4 @@
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { getLevel } from '../levels/catalog.js';
 import { computeMarbleDopplerRate } from '../game/systems/marble-registry.js';
 import type RAPIER from '@dimforge/rapier3d-compat';

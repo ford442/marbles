@@ -1,5 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { getMarblePhysics, FORCE_BATCH_THRESHOLD, PhysicsBatchBuffers } from '../wasm-bridge.js';
 import { moveImpulsePerStep } from '../game/movement-model.js';
 import type { MarbleRegistry } from '../game/systems/marble-registry.js';

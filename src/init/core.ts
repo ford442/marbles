@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { audio } from '../audio.js';
+import { audio } from '../audio/audio-engine.ts';
 import { initLevelCatalog, loadDevLevels, LEVELS } from '../levels/catalog.js';
 import { mergeRegistryMarbles } from '../marbles_data.js';
 import {
