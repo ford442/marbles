@@ -46,6 +46,41 @@ and cross the JS/WASM boundary with `HEAPF32` copies only when
 `count >= WASM_HEAP_BATCH_MIN` (200). Scalar game loops use `compute*Into` with a
 reusable `Float32Array(3)` scratch buffer.
 
+## mesh_tools (author-time only)
+
+A second target, `public/wasm/mesh_tools.{js,wasm}` (~16 KB glue, ~160 KB
+WASM), wraps the vendored **meshoptimizer** and **V-HACD 4** (pins and update
+steps: `third_party/PINS.md`). It processes GLB track meshes into Rapier
+colliders when a map is authored. Only the map editor (collider bake on
+playtest / check / publish) and `level:lab --bake` load it, through
+`src/mesh-tools/mesh-tools.ts`. The game runtime never imports it,
+`check:bundle` rejects `src/mesh-tools/` in the entry chunk, and the service
+worker does not precache it.
+
+| Function | Description |
+|---|---|
+| `weld(positions, indices, epsilon)` | Merge vertices within `epsilon` (deterministic grid weld); drops degenerate triangles. Mirrored exactly by the JS fallback `src/mesh-tools/weld.ts` |
+| `simplify(positions, indices, targetError, lockBorder)` | `meshopt_simplify` to a relative error; compacts the vertex buffer |
+| `convexDecompose(positions, indices, {maxHulls, resolution, maxVertsPerHull, …})` | V-HACD 4 (single-threaded) → `{ hulls: [{ positions, indices }] }` |
+| `optimizeForRender(positions, indices, overdrawThreshold)` | Vertex cache + overdraw + fetch order; returns the remap |
+| `version()` | `"meshoptimizer 250; v-hacd 4.1"`, recorded in every bake |
+
+Invalid input returns `{ error }` instead of throwing; the TS wrappers throw.
+`weld` is the only function with a JS fallback: without the WASM, the editor
+bakes `trimesh`/`auto` zones as welded (not simplified) trimeshes, and it
+refuses to bake `hulls` (or `auto` on a kinematic zone) with "mesh tools
+unavailable".
+
+The vendored code builds with `-w` (not `-Werror`) and the same float flags
+as `marble_physics` (`-ffp-contract=off`, no `-ffast-math`). The Debug build
+instruments it with ASan too, and CI runs `tests/test_mesh_tools_parity.js`
+against it (`MESH_TOOLS_WASM_DIR=wasm/build-debug`).
+
+Bakes don't depend on bit-equal V-HACD output across machines: V-HACD runs
+only at author time and its result is stored in the map, so ranked replays
+and the server verifier build the same colliders without running it. See
+`docs/architecture/level-pipeline.md` → "Model zone colliders".
+
 ## Directory Structure
 
 ```
@@ -53,6 +88,9 @@ wasm/
 ├── CMakeLists.txt        Build configuration (Emscripten + Embind)
 ├── build.sh              One-shot build script → public/wasm/
 ├── marble_physics.cpp    C++ implementation + Embind exports
+├── mesh_tools.cpp        meshoptimizer + V-HACD Embind wrapper (author-time)
+├── vhacd_impl.cpp        V-HACD's single implementation TU (threading off)
+├── third_party/          Vendored meshoptimizer + V-HACD (PINS.md)
 └── README.md             This file
 ```
 
@@ -87,6 +125,7 @@ cd wasm && ./build.sh --debug
 Output files are written to `public/wasm/`:
 - `marble_physics.js`   — Emscripten-generated JS glue code
 - `marble_physics.wasm` — Compiled WebAssembly binary
+- `mesh_tools.{js,wasm}` — author-time mesh tools (see below)
 
 `./build.sh --debug` builds with `-O0 -g -fsanitize=address` into
 `wasm/build-debug/` instead (not copied to `public/wasm/`) so a Release build
@@ -126,7 +165,7 @@ WASM loads by default when `public/wasm/marble_physics.wasm` exists. Use `?wasmP
 ## Tests
 
 ```bash
-npm run test:wasm:parity    # C++ vs JS fallbacks (requires built wasm)
+npm run test:wasm:parity    # C++ vs JS fallbacks (requires built wasm), incl. mesh_tools weld
 npm run test:unit           # check:wasm + parity + all unit tests
 
 # Throughput benchmark for the SIMD batch kernels (1000 entities):

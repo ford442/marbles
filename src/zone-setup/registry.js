@@ -9,7 +9,7 @@
  * - Level Format v2 primitives (box/ramp/mover/spinner/trigger) go through the
  *   single typed builder in primitives.ts.
  */
-import { createModelZone } from '../assets/gltf-track-loader.js';
+import { createModelZone } from '../assets/model-zone.js';
 import {
     buildPrimitive, isGameplayPrimitiveType, isPrimitiveType, loadGameplayPrimitives, PRIMITIVE_TYPES, toVec3,
 } from './primitives.ts';
@@ -42,7 +42,7 @@ import { gamePrimitiveHost } from './primitive-host.js';
  *   & Pick<import('../zones/methods/interactive-creation.ts').ZoneInteractiveCreation,
  *     | 'createGoalZone' | 'createCheckpointZone' | 'createCollectiblePickup' | 'createGrappleAnchorZone'
  *     | 'createPowerUpZone'>
- *   & import('../assets/gltf-track-loader.js').ModelZoneHost
+ *   & import('../assets/model-zone.js').ModelZoneHost
  *   & import('./primitive-host.js').GamePrimitiveSource
  *   & import('../types/zone-host.ts').ZoneBuildHost} ZoneDispatchHost
  */

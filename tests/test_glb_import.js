@@ -13,7 +13,7 @@ function testBuildImportedGlbStamp() {
     assert.equal(stamp.label, 'My Track');
     assert.equal(stamp.type, 'model');
     assert.equal(stamp.defaults.model, FAKE_DATA_URL);
-    assert.equal(stamp.defaults.collider, 'trimesh');
+    assert.equal(stamp.defaults.collider, 'auto');
 }
 
 function testRejectsNonGlb() {
@@ -25,7 +25,7 @@ function testImportedStampPlacesIntoMap() {
     const zone = createZoneFromStamp(stamp, { x: 1, y: 2, z: 3 });
     assert.equal(zone.type, 'model');
     assert.equal(zone.model, FAKE_DATA_URL);
-    assert.equal(zone.collider, 'trimesh');
+    assert.equal(zone.collider, 'auto');
 
     const map = createEmptyMap();
     map.zones.push(zone);

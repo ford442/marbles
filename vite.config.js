@@ -37,6 +37,9 @@ const PRECACHE_EXTENSIONS = new Set([
   '.ktx', '.ktx2', '.js', '.css', '.json',
 ]);
 const PRECACHE_ALWAYS = new Set(['index.html', 'manifest.webmanifest', 'icon.svg']);
+// Author-time only (the editor's collider bake loads it on demand): players
+// never need it, so the service worker doesn't download it on install.
+const PRECACHE_SKIP = new Set(['wasm/mesh_tools.js', 'wasm/mesh_tools.wasm']);
 
 function copyAssetsPlugin() {
   return {
@@ -59,7 +62,7 @@ function copyAssetsPlugin() {
       const normalizedBase = base.endsWith('/') ? base : `${base}/`;
 
       const relFiles = walkFilesSync(distDir).filter((rel) => (
-        PRECACHE_ALWAYS.has(rel) || PRECACHE_EXTENSIONS.has(path.extname(rel))
+        PRECACHE_ALWAYS.has(rel) || (PRECACHE_EXTENSIONS.has(path.extname(rel)) && !PRECACHE_SKIP.has(rel))
       ));
       const urls = [...new Set(relFiles.map((rel) => `${normalizedBase}${rel}`))].sort();
       fs.writeFileSync(

@@ -732,9 +732,14 @@ export interface StampZone {
      */
     model?: string;
     /**
-     * Rapier collider type for imported mesh (default: trimesh)
+     * Collider for an imported mesh (default: trimesh). hulls = V-HACD convex decomposition; auto = the collisionMesh / *_col node if present, else a welded + simplified trimesh for a static zone and hulls for a kinematic one. hulls and auto need a bakedCollider (npm run level:lab -- <map> --bake --write, or the editor); without one the runtime uses a welded trimesh and the headless verifier a box.
      */
-    collider?: 'trimesh' | 'convexHull' | 'none';
+    collider?: 'trimesh' | 'convexHull' | 'hulls' | 'auto' | 'none';
+    /**
+     * Name of the glTF node (or mesh) to collide with instead of the render mesh. Hidden from rendering. Without it, nodes named *_col are used.
+     */
+    collisionMesh?: string;
+    bakedCollider?: BakedCollider;
     /**
      * Uniform scale applied to model and collider
      */
@@ -798,4 +803,55 @@ export interface StampZone {
         [k: string]: unknown | undefined;
     };
     [k: string]: unknown | undefined;
+}
+/**
+ * Collider geometry baked at author time from a model zone's GLB (src/mesh-tools/bake.ts). The game, ranked replays and the server verifier build colliders from it directly, so they never run V-HACD or meshoptimizer. Vertices are in model space with the zone's scale applied. The body takes pos and rotY.
+ *
+ * This interface was referenced by map-schema.json
+ * via the `definition` "bakedCollider".
+ */
+export interface BakedCollider {
+    version: 1;
+    kind: 'trimesh' | 'hulls';
+    /**
+     * What the bake was made from. A bake whose source no longer matches the zone is stale (level-lab and the editor re-bake it).
+     */
+    source: {
+        /**
+         * FNV-1a 64 of the GLB bytes
+         */
+        glbHash: string;
+        scale: number;
+        collider: 'trimesh' | 'convexHull' | 'hulls' | 'auto';
+        collisionMesh?: string;
+        kinematic?: boolean;
+        /**
+         * Node / mesh names the collider was built from
+         */
+        nodes?: string[];
+        /**
+         * mesh_tools version, or js-weld when baked without the WASM
+         */
+        tool?: string;
+        params?: {
+            [k: string]: number | undefined;
+        };
+    };
+    trimesh?: {
+        vertices: number[];
+        indices: number[];
+        /**
+         * Rapier TriMeshFlags (144 = FIX_INTERNAL_EDGES)
+         */
+        flags?: number;
+    };
+    /**
+     * @maxItems 1024
+     */
+    hulls?: {
+        /**
+         * Hull points (Rapier recomputes the hull); at least 4 xyz triples
+         */
+        vertices: number[];
+    }[];
 }

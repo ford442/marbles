@@ -1,16 +1,17 @@
 /**
  * Client-side GLB import for the map editor: turns a user-picked .glb File
- * into a placeable "model" zone stamp. Reuses the existing GLB->Rapier
- * trimesh pipeline in assets/gltf-track-loader.js unchanged — the imported
- * model is referenced by a data: URL, which resolveAssetModelPath() and
- * fetch() both already support.
+ * into a placeable "model" zone stamp. The model is referenced by a data:
+ * URL, which resolveAssetModelPath() and fetch() both already support. Its
+ * collider is `auto`, baked by the editor before a playtest, check or publish
+ * (collider-bake.ts): an authored `*_col` node, else a welded and simplified
+ * trimesh, rather than the raw render mesh.
  */
 import type { EditorStamp } from './stamps.ts';
 
 /** A user-imported GLB palette entry (a `model` stamp backed by a data: URL). */
 export type ImportedGlbStamp = EditorStamp & {
     type: 'model';
-    defaults: { model: string; collider: 'trimesh' };
+    defaults: { model: string; collider: 'auto' };
 };
 
 export function readFileAsDataUrl(file: File): Promise<string> {
@@ -40,7 +41,7 @@ export function buildImportedGlbStamp(fileName: string, dataUrl: string, uniqueI
         icon: '📦',
         defaults: {
             model: dataUrl,
-            collider: 'trimesh',
+            collider: 'auto',
         },
     };
 }

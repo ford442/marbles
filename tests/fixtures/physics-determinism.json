@@ -5,5 +5,9 @@
   "digests": {
     "60": "ea5f580a7c3e4747b796e5869be72fe37d9adc68496df88432ac685c2180a662",
     "120": "e8279976b50967301a5a5c0004691a593bd9cd3e5dc58582ea9f2fa454ce2c10"
+  },
+  "bakedSteps": 600,
+  "baked": {
+    "neon_showcase": "55ccd640b03a93c46ad8165a321ab3b2204180a2c5bbb81fac1f982aaecb5f12"
   }
 }

@@ -15,7 +15,7 @@ npm run doctor           # Check node_modules vs lockfile, Node, emsdk pin, WASM
 npm run dev              # Start Vite dev server (http://localhost:5173)
 npm run build            # Build for production
 npm run preview          # Preview production build
-npm run build:wasm       # (optional) Compile the C++ WASM physics module
+npm run build:wasm       # (optional) Compile the C++ WASM modules (marble_physics + author-time mesh_tools)
 npm run build:materials  # Recompile Filament materials with the pinned matc (downloads it on first use)
 ```
 
@@ -163,7 +163,7 @@ Output: `public/wasm/marble_physics.{js,wasm}`
 
 1. Write `assets/maps/<id>.json` with `"schemaVersion": 2`, using the primitives `box`/`ramp`/`mover`/`spinner`/`trigger` (built by `src/zone-setup/primitives.ts`) and the gameplay primitives `boost_pad`/`teleporter`/`magnet`/`rail` (lazy `src/zone-setup/gameplay-primitives.ts`). Example: `assets/maps/quantum_core.json`.
 2. Register it in `assets/manifest.json`, and list it in a chapter's `levels` in `src/levels/campaign.js`.
-3. Record a `solution` with `npm run level:lab -- assets/maps/<id>.json --waypoints '[[x,z],...]'`; `tests/levels/` replays it in `npm test`.
+3. Record a `solution` with `npm run level:lab -- assets/maps/<id>.json --waypoints '[[x,z],...]'`; `tests/levels/` replays it in `npm test`. A `model` (GLB) zone also needs a baked collider: `npm run level:lab -- assets/maps/<id>.json --bake --write` (the editor bakes on playtest/publish).
 4. Use a factory zone (`src/zones/<name>.js` + `FACTORY_ZONES` in `src/zone-setup/registry.js`, then `node scripts/sync-zone-handlers.cjs`) only when primitives can't express the geometry. It still ships via a JSON map.
 
 ### Creating Game Logic
@@ -263,6 +263,9 @@ npm run test:e2e:determinism   # Same scenario in Chromium must match the Node d
 npm run test:wasm:parity       # WASM kernels vs JS fallbacks: fixed vectors + float32 ULP bound
 npm run check:materials        # Vendored Filament runtime + compiled materials match the pin
 node --experimental-strip-types --no-warnings server/ghost-verifier.mjs --self-test   # Run verifier smoke test
+npm run level:lab -- <map.json> --bake --write   # Bake model-zone colliders (meshoptimizer/V-HACD) into the map
+npm run level:lab -- <map.json> --catch          # Count wall-catch events on model trimeshes (60 s autopilot)
+node --experimental-strip-types --no-warnings scripts/bench-model-colliders.mjs   # Raw vs baked model colliders
 
 # Perf budget (needs `npm run build` first; see docs/RENDER_BACKENDS.md)
 npm run bench:levels -- --check   # ?bench=<map> frame-time run of every map vs scripts/perf-budget.json
@@ -283,6 +286,7 @@ npm run bench:levels -- --update  # re-record the baseline after an intended cos
 - `npm run lint` and `npm run typecheck` are clean (2026-11-21). `typecheck` is strict (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `erasableSyntaxOnly`) and covers all of `src/` plus `scripts/level-lab.mjs`; JS is checked only where a file has `// @ts-check`, and every `src/` file now does or is `.ts`. `npm run typecheck:coverage` (CI) fails if typed files / typed LOC share drop or suppressions grow — run `node scripts/ts-coverage.mjs --update` after raising coverage. Map/marble/sound types are generated from `assets/schemas/*.json` (`npm run gen:schema-types`; `validate:assets` checks they are fresh). See `docs/architecture/language-strategy.md`.
 - Browser Rapier 0.21 uses external `@dimforge/rapier3d` WASM, shared by the main thread and both worker builds; Node uses the matching `@dimforge/rapier3d-compat`. With the lockfile's build tools, the entry is ~651 KB, with ~291 KB Rapier glue per build and a single ~3.08 MB WASM asset; `scripts/bundle-budget.json` budgets these and worker chunks separately. Vite targets Chrome/Edge 107, Firefox 104, and Safari 16 or newer (native top-level await). Typed-only class fields must be `declare foo: T`.
 - Rapier is pinned exactly (`0.21.0`). Any solver change invalidates the recorded level `solution`s and the determinism digests (`tests/fixtures/physics-determinism.json`); re-record both when upgrading. `World.updateSceneQueries()` no longer exists: scene queries see new colliders only after a step. See `docs/architecture/physics-determinism.md`.
+- `model` (GLB) zones collide with the `bakedCollider` stored in the map, built at author time by `level:lab --bake` or the editor (`src/mesh-tools/bake.ts`; meshoptimizer + V-HACD in the lazy `public/wasm/mesh_tools.wasm`, which only weld has a JS fallback for). The runtime, ranked runs and the verifier never run V-HACD, and the headless world never fetches a GLB: an unbaked model zone is a box fallback there. Re-bake after changing a GLB (`tests/test_model_collider_acceptance.js` fails on a stale bake); a re-bake changes ranked world fingerprints for that map. Not implemented: sidecar `.col.bin`, moving (kinematic) model zones. See `docs/architecture/level-pipeline.md` → "Model zone colliders".
 - Do not build the WASM module with `-ffast-math`, and do not set a material parameter the `.mat` does not declare: Filament aborts instead of throwing (`docs/FILAMENT_MATERIALS.md`).
 - Marble restitution is capped at 1 except for the compatibility entries in `assets/marbles/_bouncy-cap.json` (at most 40 exceptions, capped at 1.5). Preserve their values for ranked replays and leaderboards; rebalancing requires a ranked version/epoch. Regenerate `src/marbles_data.js` after changing marble assets.
 - Ranked runs turn abilities, power-ups and rivals off (they aren't part of the recorded input), and must run on the main-thread backend at 60 Hz. Browser ↔ server bit-equality is tested on Chromium/V8; another engine whose `Math.sin` differs while building level geometry gets a `world-mismatch` rejection rather than a wrong rank.

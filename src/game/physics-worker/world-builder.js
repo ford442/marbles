@@ -64,7 +64,13 @@ function buildShapeDesc(collider) {
             return RAPIER.ColliderDesc.trimesh(
                 new Float32Array(collider.vertices),
                 new Uint32Array(collider.indices),
+                collider.flags ?? 0,
             );
+        case 'convexHull': {
+            const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(collider.vertices));
+            if (!desc) throw new Error('[PhysicsWorker] convexHull of the serialized points failed');
+            return desc;
+        }
         default:
             throw new Error(`[PhysicsWorker] unsupported collider type '${/** @type {{ type: unknown }} */ (collider).type}'`);
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh — Compile the MarblePhysics C++ WASM module and copy the output to
+# build.sh — Compile the MarblePhysics and mesh_tools C++ WASM modules and copy the output to
 # public/wasm/ so Vite can serve it as a static asset.
 #
 # Usage:
@@ -80,6 +80,9 @@ OUT_DIR="$REPO_ROOT/public/wasm"
 mkdir -p "$OUT_DIR"
 cp marble_physics.js   "$OUT_DIR/"
 cp marble_physics.wasm "$OUT_DIR/"
+# Author-time mesh tools (editor + level:lab only; never imported by the runtime).
+cp mesh_tools.js       "$OUT_DIR/"
+cp mesh_tools.wasm     "$OUT_DIR/"
 
 echo "✅  MarblePhysics WASM build complete!"
-echo "    Output → public/wasm/marble_physics.{js,wasm}"
+echo "    Output → public/wasm/marble_physics.{js,wasm}, public/wasm/mesh_tools.{js,wasm}"
