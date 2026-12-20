@@ -7,6 +7,9 @@ import type { InputSystem } from '../game/systems/input-system.ts';
 import type { MarbleRegistry } from '../game/systems/marble-registry.js';
 import type { EngineContext } from '../types/engine-context.ts';
 import type { FrameExtras, FrameState } from '../types/frame-host.ts';
+import type { AbilityHost } from '../game/systems/ability-system.ts';
+import type { MarbleObject } from '../types/game-state.ts';
+import type { SimEvent } from '../sim/sim.ts';
 import type { ZoneVisuals } from '../zones/methods/visuals.ts';
 import type { GameLogicCheckpoints } from './checkpoints.ts';
 import type { GameLogicLevelComplete } from './level-complete.ts';
@@ -32,9 +35,10 @@ export type GameLogicCoreHost =
         | 'dynamicObjects' | 'movingPlatforms' | 'rotatingPlatforms' | 'checkpoints' | 'powerUps'
         | 'activeEffects' | '_rewindHead' | '_rewindCount' | '_cameraState'
         | 'combo' | 'comboTimer' | 'comboEl' | 'combobarContainerEl' | 'score' | 'scoreEl'>
-    & Pick<FrameExtras, 'ghostReplay' | 'collectiblesCollected' | 'isGrounded' | 'rankedRun'>
+    & Pick<FrameExtras, 'ghostReplay' | 'collectiblesCollected' | 'isGrounded' | 'rankedRun' | 'simEvents'>
+    & Pick<AbilityHost, 'multiplayerMode' | 'network'>
     & Pick<InputSystem, 'getWallContact'>
-    & Pick<MarbleRegistry, 'resetPlayerAbilityState'>
+    & Pick<MarbleRegistry, 'presentRespawn'>
     & Pick<ZoneVisuals, 'triggerGoalCompletionEffect'>
     & Pick<GameLogicTricks, 'awardTrickPoints' | 'spawnDriftSparks' | 'performStompImpact'>
     & Pick<GameLogicCheckpoints, 'activateCheckpoint'>
@@ -49,6 +53,9 @@ export class GameLogicCore {
     }
 
     checkGameLogic(): void {
+        // The sim (src/sim/) moved the marbles and applied the level rules on
+        // its fixed steps; present what it reported before anything else.
+        const finished = this.presentSimEvents()
         if (!this.game.currentLevel || this.game.levelComplete) return
 
         let horizSpeed = 0
@@ -330,104 +337,6 @@ export class GameLogicCore {
             }
         }
 
-        const level = getLevel(this.game.currentLevel)
-        // Unknown level id (catalog not loaded yet): nothing to score against.
-        if (!level) return
-        let allGoalsScored = level.goals.length > 0
-
-        for (const m of this.game.marbles) {
-            const t = m.rigidBody.translation()
-
-            if (t.y < -20) {
-                const respawn = m.respawnPos || m.initialPos
-                m.rigidBody.setTranslation(respawn, true)
-                m.rigidBody.setLinvel({ x: 0, y: 0, z: 0 }, true)
-                m.rigidBody.setAngvel({ x: 0, y: 0, z: 0 }, true)
-                m.scoredGoals.clear()
-                if (m === this.game.playerMarble) {
-                    this.game._rewindHead = 0; this.game._rewindCount = 0
-                    this.game.resetPlayerAbilityState()
-                }
-                continue
-            }
-
-            for (const cp of this.game.checkpoints) {
-                if (cp.activated) continue
-
-                const radius = m.scale * 0.5 || 0.5
-                const minX = cp.pos.x - cp.halfExtents.x
-                const maxX = cp.pos.x + cp.halfExtents.x
-                const minZ = cp.pos.z - cp.halfExtents.z
-                const maxZ = cp.pos.z + cp.halfExtents.z
-                const minY = cp.pos.y - cp.halfExtents.y
-                const maxY = cp.pos.y + cp.halfExtents.y
-
-                if (t.x + radius > minX && t.x - radius < maxX &&
-                    t.z + radius > minZ && t.z - radius < maxZ &&
-                    t.y + radius > minY && t.y - radius < maxY) {
-                    this.game.activateCheckpoint(cp, m)
-                }
-            }
-
-            for (const goal of this.game.goalDefinitions) {
-                if (!m.scoredGoals.has(goal.id) &&
-                    t.x > goal.range.x[0] && t.x < goal.range.x[1] &&
-                    t.z > goal.range.z[0] && t.z < goal.range.z[1] &&
-                    t.y > goal.range.y[0] && t.y < goal.range.y[1]) {
-
-                    m.scoredGoals.add(goal.id)
-
-                    // Combo Logic
-                    if (m === this.game.playerMarble) {
-                        this.game.combo = Math.min(10, this.game.combo + 1)
-                        this.game.comboTimer = Date.now()
-                        if (this.game.comboEl) {
-                            this.game.comboEl.style.display = 'block'
-                            this.game.comboEl.textContent = `Combo: x${this.game.combo}`
-                            this.game.comboEl.style.transform = 'scale(1.2)'
-                            setTimeout(() => { if (this.game.comboEl) this.game.comboEl.style.transform = 'scale(1)' }, 100)
-                        }
-                        if (this.game.combobarContainerEl) this.game.combobarContainerEl.style.display = 'block'
-                    }
-
-                    this.game.score += 1 * this.game.combo
-                    if (this.game.scoreEl) this.game.scoreEl.textContent = 'Score: ' + this.game.score
-
-                    if (this.game.score <= 5) {
-                        const goalPos = {
-                            x: (goal.range.x[0] + goal.range.x[1]) * 0.5,
-                            y: (goal.range.y[0] + goal.range.y[1]) * 0.5,
-                            z: (goal.range.z[0] + goal.range.z[1]) * 0.5,
-                        }
-                        if (audio.playAbility) {
-                            audio.playAbility('goal', goalPos)
-                        } else {
-                            audio.playGoal(goalPos)
-                        }
-                    }
-                    
-                    // Trigger goal completion visual effect
-                    if (this.game.goalEffects && this.game.goalEffects[goal.id]) {
-                        this.game.triggerGoalCompletionEffect(goal.id)
-                    }
-                }
-            }
-        }
-
-        for (const goal of level.goals) {
-            let goalScored = false
-            for (const m of this.game.marbles) {
-                if (m.scoredGoals.has(goal.id)) {
-                    goalScored = true
-                    break
-                }
-            }
-            if (!goalScored) {
-                allGoalsScored = false
-                break
-            }
-        }
-
         if (this.game.playerMarble) {
             const pt = this.game.playerMarble.rigidBody.translation()
             const pv = this.game.playerMarble.rigidBody.linvel()
@@ -505,9 +414,9 @@ export class GameLogicCore {
             }
         }
 
-        // A ranked run's finish and time are RunSim's (what the server replays).
+        // A ranked run's finish and time are its sim's (what the server replays).
         const ranked = this.game.rankedRun?.active ? this.game.rankedRun : null
-        if (ranked) allGoalsScored = ranked.finished
+        const allGoalsScored = ranked ? ranked.finished : finished
 
         if (allGoalsScored && !this.game.levelComplete) {
             this.game.levelComplete = true
@@ -534,6 +443,101 @@ export class GameLogicCore {
             setTimeout(() => {
                 this.game.showLevelCompleteModal(completionTime, newRecord)
             }, 100)
+        }
+    }
+
+    /**
+     * Present the active sim's events (respawns, jumps, checkpoints, goals,
+     * finish) and clear them. Returns whether a marble the player controls
+     * finished the level (scored every goal). Goals and checkpoints aren't
+     * presented once the level is complete.
+     */
+    private presentSimEvents(): boolean {
+        const events = this.game.simEvents
+        if (!events?.length) return false
+        const scoring = Boolean(this.game.currentLevel) && !this.game.levelComplete
+        let finished = false
+        for (const e of events) {
+            const marble = this.simEventMarble(e)
+            switch (e.type) {
+                case 'respawn':
+                    if (marble) this.game.presentRespawn(marble, e.reason)
+                    break
+                case 'jump':
+                    if (marble && marble === this.game.playerMarble) {
+                        audio.playJump()
+                        this.game.jumpCount = 1
+                        if (this.game.multiplayerMode && this.game.network?.room) {
+                            this.game.network.sendAbility('jump', e.charge)
+                        }
+                    }
+                    break
+                case 'checkpoint': {
+                    const cp = this.game.checkpoints[e.index]
+                    if (scoring && marble && cp) this.game.activateCheckpoint(cp, marble)
+                    break
+                }
+                case 'goal':
+                    if (scoring && marble) this.presentGoal(marble, e.index)
+                    break
+                case 'finish':
+                    if (marble && !marble.isRival) finished = true
+                    break
+                case 'failure':
+                    console.warn(`[SIM] ${e.reason}`)
+                    break
+            }
+        }
+        events.length = 0
+        return finished
+    }
+
+    /**
+     * The game marble an event is about. The level's sim has every marble of
+     * `game.marbles` as a player, in order; a ranked run's sim has only the
+     * player (whose game marble views the run marble).
+     */
+    private simEventMarble(e: SimEvent): MarbleObject | null {
+        if (this.game.rankedRun?.active) return e.player === 0 ? this.game.playerMarble : null
+        return this.game.marbles[e.player] ?? null
+    }
+
+    /** Score, combo, sound and effect for `marble` entering goal `index` of the level. */
+    private presentGoal(marble: MarbleObject, index: number): void {
+        const goal = this.game.goalDefinitions[index]
+        if (!goal) return
+        // Combo Logic
+        if (marble === this.game.playerMarble) {
+            this.game.combo = Math.min(10, this.game.combo + 1)
+            this.game.comboTimer = Date.now()
+            if (this.game.comboEl) {
+                this.game.comboEl.style.display = 'block'
+                this.game.comboEl.textContent = `Combo: x${this.game.combo}`
+                this.game.comboEl.style.transform = 'scale(1.2)'
+                setTimeout(() => { if (this.game.comboEl) this.game.comboEl.style.transform = 'scale(1)' }, 100)
+            }
+            if (this.game.combobarContainerEl) this.game.combobarContainerEl.style.display = 'block'
+        }
+
+        this.game.score += 1 * this.game.combo
+        if (this.game.scoreEl) this.game.scoreEl.textContent = 'Score: ' + this.game.score
+
+        if (this.game.score <= 5) {
+            const goalPos = {
+                x: (goal.range.x[0] + goal.range.x[1]) * 0.5,
+                y: (goal.range.y[0] + goal.range.y[1]) * 0.5,
+                z: (goal.range.z[0] + goal.range.z[1]) * 0.5,
+            }
+            if (audio.playAbility) {
+                audio.playAbility('goal', goalPos)
+            } else {
+                audio.playGoal(goalPos)
+            }
+        }
+
+        // Trigger goal completion visual effect
+        if (this.game.goalEffects && this.game.goalEffects[goal.id]) {
+            this.game.triggerGoalCompletionEffect(goal.id)
         }
     }
 }

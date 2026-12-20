@@ -2,7 +2,7 @@
 
 **Status:** Implemented — November 2026
 **Epic:** [product-epic.md](./product-epic.md) (Workstreams 1–2)
-**Related:** [level-pipeline.md](./level-pipeline.md) (headless harness), [workshop-platform.md](./workshop-platform.md), [map-editor.md](./map-editor.md), [backend/README.md](../../backend/README.md)
+**Related:** [sim.md](./sim.md) (the shared simulation), [level-pipeline.md](./level-pipeline.md) (headless harness), [workshop-platform.md](./workshop-platform.md), [map-editor.md](./map-editor.md), [backend/README.md](../../backend/README.md)
 
 Every leaderboard entry is server-verified. A player doesn't upload a time or a position replay. They upload the **inputs** of a ranked run, and the server replays them in the headless sim. The replay's finishing step is the official time. The ghost other players race against is generated from that replay, so it can't differ from the verified run.
 
@@ -10,8 +10,8 @@ Every leaderboard entry is server-verified. A player doesn't upload a time or a 
 browser (ranked run)                       server
 ────────────────────                       ──────
 buildRunWorld(level, marble, kernels) ───┐  POST /v1/marbles/runs {levelId, mapHash, marbleId, inputs, claimedSteps}
-RunSim.step(input) × N, record inputs    │    → server/ghost-verifier.mjs (Node)
-finish → m3i1 input track ───────────────┘       buildRunWorld + RunSim.step × N   ← the same functions
+createRunSim → sim.step([input]) × N     │    → server/ghost-verifier.mjs (Node)
+finish → m3i1 input track ───────────────┘       buildRunWorld + createRunSim → sim.step × N   ← the same functions
                                                  compare world fingerprint, finishing step
                                                ← { ok, steps, timeSec, mapHash, ghost: m3g1… }
 race top-N verified ghosts  ◄──────────── GET /leaderboards/{levelId}?limit=N, GET /ghosts/{id}
@@ -24,8 +24,8 @@ The browser and the server don't run two implementations that we hope agree. The
 | Step | Function | Used by |
 |---|---|---|
 | Build the level | `buildHeadlessLevel` (real zone code, Filament stubbed, `Math.random` seeded) | harness, editor check, ranked run, verifier |
-| Spawn the marble | `spawnRunMarble` (`run-world.ts`), the same descriptor as `MarbleRegistry._createMarbleBody` | ranked run, verifier |
-| One fixed step | `RunSim.step` → `advanceSimStep` (legacy platforms → `ZoneScope.tick` → `world.step`) | ranked run, verifier (`advanceSimStep` also drives the harness) |
+| Spawn the marble | `marbleBodySpec` + `createMarbleBody` (`src/sim/spawn.ts`), which `MarbleRegistry` also spawns with | live game, ranked run, verifier, harness |
+| One fixed step | `sim.step` (`src/sim/`: commands → `advanceSimStep` (legacy platforms → `ZoneScope.tick` → `world.step`) → rules), built by `createRunSim` | ranked run, verifier, harness, editor autopilot; the live game steps the same `Sim` over its own world |
 
 Browser builds use the external WASM from `@dimforge/rapier3d`; the Node verifier uses `@dimforge/rapier3d-compat` at the same pinned version. The browser/Node determinism and ranked-run tests check their parity. WebAssembly float arithmetic is deterministic, but the complete run can still depend on host math when constructing geometry.
 
@@ -33,10 +33,10 @@ Browser builds use the external WASM from `@dimforge/rapier3d`; the Node verifie
 
 The recorded input is the only thing that may move the marble. Anything else in the game that writes to the player's physics can't be replayed by the server, so it's off or made inert:
 
-- **Off:** abilities (`applyLevelMask({ enabled: [] })`), rivals, the physics worker (the run steps itself on the main thread), multiplayer.
-- **Inert:** the game's level objects are re-bound to **read-only proxies** of the run world's bodies (`readOnlyBody` in `ranked-run.ts`). Camera, render sync, audio, HUD and goal scoring read them unchanged. Writes from wall rides, ricochets, power-ups, rewind, portals and frame-rate movement impulses are dropped. The e2e test logs about one dropped write per step, so this matters.
-- **Kept, but as recorded input:** held movement keys, aim, the ground jump with its charge, and manual respawn (R). These are mirrored from `frame-input.ts` and `abilities/jump.js`.
-- **Rules applied by `RunSim`:** fall respawn (y < −20), checkpoints and goals. They use the same volumes and inequalities as `game-logic/core.ts`, and every goal must be scored. In a ranked run, `checkGameLogic` takes completion and time from `RunSim`.
+- **Off:** abilities except the ground jump (`RANKED_ABILITY_MASK`; the jump's airborne wall launch / double jump are skipped), rivals, the physics worker (the run steps itself on the main thread), multiplayer.
+- **Inert:** the game's level objects are re-bound to **read-only proxies** of the run world's bodies (`readOnlyBody` in `ranked-run.ts`). Camera, render sync, audio and HUD read them unchanged. Writes from wall rides, ricochets, power-ups, rewind and portals are dropped.
+- **Kept, as recorded input:** the player's `SimCommand` per step — held movement keys, aim, the ground jump with its charge, and manual respawn (R). It comes from `game.playerCommands` (`game/input/player-commands.ts`), the same source the live game steps its sim with; there is no ranked-only copy of the input handling.
+- **Rules applied by the sim:** fall respawn (y < −20), checkpoints and goals (`src/sim/sim.ts`, the only implementation; the live game runs it too). Every goal must be scored. The sim's events reach `checkGameLogic` like the live sim's, and a ranked run's completion and time are its sim's.
 
 A run arms at the countdown's GO, so steps before GO don't count on either side. It is paused with the game. The official time is `steps / 60`.
 

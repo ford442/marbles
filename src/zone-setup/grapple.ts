@@ -1,6 +1,6 @@
 import { audio } from '../audio/audio-engine.ts';
 import { getMarblePhysics } from '../wasm-bridge.js';
-import { applyAcceleration, applyVelocityChange } from '../game/systems/body-impulse.ts';
+import { applyAcceleration, applyVelocityChange } from '../sim/body.ts';
 import type { GameLogicTricks } from '../game-logic/tricks.ts';
 import type { InputSystemHost } from '../game/systems/input-system.ts';
 import type { RigidBodyLike } from '../game/systems/physics-queries.ts';

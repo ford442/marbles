@@ -6,7 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { BASE_MOVE_IMPULSE, REFERENCE_MASS, moveImpulsePerStep } from '../src/game/movement-model.js';
+import { moveImpulsePerStep } from '../src/sim/movement.ts';
+import { BASE_MOVE_IMPULSE, REFERENCE_MASS } from '../src/sim/tuning.ts';
 import { REFERENCE_MARBLE } from '../src/game/headless/headless-level.js';
 
 console.log('test_movement_model.js');

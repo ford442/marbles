@@ -1,22 +1,26 @@
 // @ts-check
 /**
- * Jump (registry `jump`, held on Space): press starts a ground charge, or —
- * airborne — launches off a wall or fires the double jump; release spends the
- * charge. Moved verbatim from the init/core.ts key handlers.
+ * Jump (registry `jump`, held on Space). On the ground, press starts a charge
+ * and release queues the charged jump as the next sim command
+ * (game/input/player-commands.ts); the sim applies it (src/sim/jump.ts) and
+ * its `jump` event plays the sound (game-logic/core.ts). Airborne, press
+ * launches off a wall or fires the double jump: those are abilities, not yet
+ * sim commands, so a ranked run (which records only sim commands) skips them.
  */
 import { audio } from '../audio/audio-engine.ts';
-import { applyVelocityChange } from '../game/systems/body-impulse.ts';
-import { JUMP_DV_MAX, JUMP_DV_MIN, WALL_LAUNCH_DV } from './movement-tuning.js';
+import { applyVelocityChange } from '../sim/body.ts';
+import { WALL_LAUNCH_DV } from '../sim/tuning.ts';
+import { localPlayerGrounded } from '../game/systems/live-sim.ts';
 
 /** @param {import('./hook-host.ts').JumpHost} game */
 export function pressJump(game) {
     if (!game.playerMarble) return
-    if (game.isGrounded(game.playerMarble)) {
-        game.isChargingJump = true
-        game.jumpCharge = 0
+    if (localPlayerGrounded(game)) {
+        game.playerCommands.beginJumpCharge()
         game.hasDoubleJumped = false
         return
     }
+    if (game.rankedRun?.active) return
     const wallContact = game.getWallContact(game.playerMarble)
     if (wallContact) {
         const rb = game.playerMarble.rigidBody
@@ -50,20 +54,7 @@ export function pressJump(game) {
 
 /** @param {import('./hook-host.ts').JumpHost} game */
 export function releaseJump(game) {
-    if (game.isChargingJump && game.playerMarble) {
-        let dv = JUMP_DV_MIN + game.jumpCharge * (JUMP_DV_MAX - JUMP_DV_MIN)
-        if (game.activeEffects.jump && Date.now() < game.activeEffects.jump) {
-            dv *= 2.0
-        }
-        const rb = game.playerMarble.rigidBody
-        const gravityDir = rb.gravityScale() < 0 ? -1 : 1
-        applyVelocityChange(rb, { x: 0, y: dv * gravityDir, z: 0 })
-        audio.playJump()
-        game.jumpCount = 1
-        if (game.multiplayerMode && game.network?.room) {
-            game.network.sendAbility('jump', game.jumpCharge)
-        }
-    }
+    game.playerCommands.releaseJumpCharge()
     game.isChargingJump = false
     game.jumpCharge = 0
     if (game.jumpBarEl) game.jumpBarEl.style.width = '0%'

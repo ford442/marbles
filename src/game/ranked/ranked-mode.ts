@@ -4,12 +4,21 @@
  * main chunk, while the run itself (ranked-run.ts, the headless world build,
  * ghost racing) is a lazy chunk loaded only when a ranked run starts.
  */
+import type { Sim, SimEvent } from '../../sim/sim.ts';
+import type { AbilityMask } from '../../types/map.ts';
 import type { ZoneScope } from '../../zone-setup/primitives.ts';
 
 export const RANKED_PREF_KEY = 'marbles3d_ranked_runs';
 /** Default number of leaderboard ghosts raced in a ranked run (`?ghosts=N`, 0–10). */
 export const DEFAULT_RACE_GHOSTS = 3;
 export const MAX_RACE_GHOSTS = 10;
+
+/**
+ * Abilities a ranked run allows: only the ground jump, which is a sim command
+ * (recorded in the input track). Its airborne half (wall launch, double jump)
+ * is skipped in ranked runs (abilities/jump.js).
+ */
+export const RANKED_ABILITY_MASK: AbilityMask = Object.freeze({ enabled: ['jump'], disabled: ['doublejump'] });
 
 /** What the frame loop, logic and cleanup call on an active ranked run. */
 export interface RankedRunHandle {
@@ -23,10 +32,15 @@ export interface RankedRunHandle {
     readonly timeSec: number;
     /** Simulated seconds of the run world (drives kinematic visuals). */
     readonly simTime: number;
+    /** The run's sim (in the run world): it owns the player's physics while the run is active. */
+    readonly sim: Sim;
     arm(): void;
-    /** One fixed step (main-thread backend; the loop's clock decides how many). */
-    step(): void;
-    requestRespawn(): void;
+    /**
+     * One fixed step (main-thread backend; the loop's clock decides how many):
+     * the player's command (`game.playerCommands`) into the run's sim, recorded.
+     * The sim's events are appended to `events`.
+     */
+    step(events?: SimEvent[]): void;
     /** Push kinematic poses and ghost transforms for this frame. */
     syncVisuals(zoneScope: ZoneScope | null | undefined, setTransform: Parameters<ZoneScope['syncVisuals']>[0]): void;
     tickGhosts(): void;

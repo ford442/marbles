@@ -36,7 +36,7 @@ loop()                          [loop.ts]
     simDt = physicsClock.lastSimDt                    (= substeps × step)
     updateGameState()           [logic.js]
     renderAndSync()             [RenderPipeline]
-      tickFrameInput()          shortcuts, WASD impulses, boost, magnet forces
+      tickFrameInput()          shortcuts, orbit camera keys, charge meters, magnet forces
       updateCamera()            orbit/follow/fpv/cinematic/drone matrices
       tickSceneDynamics()       moving platforms, power-ups, collectibles, grapple
       tickActiveProjectiles()   black-hole / missile / bomb lifecycle + forces
@@ -46,12 +46,14 @@ loop()                          [loop.ts]
         updateGoalEffects()     goal-zone presentation
       syncTransformsAndRender() [sync.ts]
         … particle / platform housekeeping …
-        physicsWorld.step() × physicsSubsteps   main thread (prev poses captured before the last)
-          — or once in worker mode (flushes commands; the worker steps itself)
-          each step is preceded by abilitySystem.tickFixedStep(step)   registry `tick` hooks (hover);
-          in worker mode the same number of ticks is queued first, then one drain
+        sim.step([playerCommands.next()]) × physicsSubsteps   main thread: the level's sim (src/sim/)
+          — commands → physicsWorld.step() → rules; prev poses captured before the last
+          — a ranked run steps its own sim (rankedRun.step) instead
+          — worker mode: sim.applyCommands per step, one physicsWorld.step() drain
+            (the worker steps itself), then sim.completeExternalSteps(n)
+          each step is preceded by abilitySystem.tickFixedStep(step)   registry `tick` hooks (hover)
         processCollisionEvents()
-        checkGameLogic()
+        checkGameLogic()        presents the sim's events (goals, checkpoints, respawns, jumps, finish)
         marble + entity transform sync   via backend.getRenderTransform() (interpolated)
         Filament render + speed-lines overlay
   requestAnimationFrame(loop)
@@ -71,23 +73,24 @@ The simulation advances in **fixed steps** regardless of display refresh rate; t
 Rules that follow from it:
 
 1. **Time-based state uses seconds.** Per-frame code reads `this.frameDt` (wall seconds, for UI/meters/cameras) or `this.simDt` (simulated seconds this frame, for anything that feeds physics). No frame-count counters, and no hard-coded `dt = 0.016`. Legacy per-frame constants are kept by scaling with `frameDt · 60` / `simDt · 60`.
-2. **Forces are applied once per frame, before the substeps** (`updateGameState`, `tickFrameInput`), so they must be expressed as velocity change: use `applyVelocityChange(rb, dv)` for instantaneous Δv (jumps, launches) and `applyAcceleration(rb, a, simDt)` for continuous forces (hover, springs, jetpack) from `game/systems/body-impulse.ts`. Both multiply by the body's mass — a raw `applyImpulse` with a hand-tuned constant does nothing on the ~724 kg default marble. State that must advance on the simulation clock itself (hover's energy, gravity scale and lift) belongs in a registry **`tick(game, dt)`** hook instead: `AbilitySystem.tickFixedStep(dt)` runs it once per fixed step in `sync.ts`, in both backends, and it must not read velocities each tick (the worker's `linvel()` is a published snapshot, one step behind).
-3. **Fast bodies use CCD.** Player/rival marbles, missiles and bombs set `setCcdEnabled(true)` (serialized as `ccd: true` for the worker) so they cannot tunnel through thin walls within a step.
-4. **Raycasts go through `this.physicsQueries`** (`castRay(origin, dir, maxToi, { excludeBody, solid, groups, excludeSensors })` → `RayHit | null`). Always pass `excludeBody` when casting from inside a body. Direct `world.castRay` is lint-forbidden outside `physics-queries.ts` / `physics-backend.ts`.
-5. **Rewind / per-step recorders** only record on frames where `physicsSubsteps > 0`.
+2. **Player movement, the ground jump, respawns, checkpoints and goals are sim mechanics** ([sim.md](./sim.md)): the player's input becomes one `SimCommand` per fixed step (`game.playerCommands`), and `checkGameLogic` only presents the sim's events. Don't add a second copy of any of them in a frame slice.
+3. **Other forces are applied once per frame, before the substeps** (`updateGameState`, `tickFrameInput`), so they must be expressed as velocity change: use `applyVelocityChange(rb, dv)` for instantaneous Δv (launches, abilities) and `applyAcceleration(rb, a, simDt)` for continuous forces (hover, springs, jetpack) from `src/sim/body.ts`. Both multiply by the body's mass — a raw `applyImpulse` with a hand-tuned constant does nothing on the ~724 kg default marble. State that must advance on the simulation clock itself (hover's energy, gravity scale and lift) belongs in a registry **`tick(game, dt)`** hook instead: `AbilitySystem.tickFixedStep(dt)` runs it once per fixed step in `sync.ts`, in both backends, and it must not read velocities each tick (the worker's `linvel()` is a published snapshot, one step behind).
+4. **Fast bodies use CCD.** Player/rival marbles, missiles and bombs set `setCcdEnabled(true)` (serialized as `ccd: true` for the worker) so they cannot tunnel through thin walls within a step.
+5. **Raycasts go through `this.physicsQueries`** (`castRay(origin, dir, maxToi, { excludeBody, solid, groups, excludeSensors })` → `RayHit | null`). Always pass `excludeBody` when casting from inside a body. Direct `world.castRay` is lint-forbidden outside `physics-queries.ts` / `physics-backend.ts`.
+6. **Rewind / per-step recorders** only record on frames where `physicsSubsteps > 0`.
 
-Tests: `tests/test_fixed_step_clock.js` (same distance at 30/60/144/240 Hz within 1%), `tests/test_physics_parity.js` (contract against both backends).
+Tests: `tests/test_fixed_step_clock.js` (same distance at 30/60/144/240 Hz within 1%), `tests/test_physics_parity.js` (contract against both backends), `tests/test_sim.js` (sim rules, determinism, snapshots, the worker split).
 
 ### Phase mapping (target mental model)
 
 | Phase | Primary module | Notes |
 |-------|----------------|-------|
-| Input poll | `game/systems/input-system.ts` | Gamepad + pause; keyboard read in `frame-input.ts` |
+| Input poll | `game/systems/input-system.ts` | Gamepad + pause; keyboard read in `frame-input.ts` and, per fixed step, `game/input/player-commands.ts` |
 | Logic / abilities (pre-step) | `logic.js` | Focus, time-stop, vortex, phase, ice, rewind, etc. |
-| Frame input + forces | `frame-input.ts`, `effects-tick.ts` | Impulses applied **before** `world.step()` |
+| Frame input + forces | `frame-input.ts`, `effects-tick.ts` | Ability / effect impulses applied **before** the steps (movement is a sim command) |
 | Camera | `camera.ts` | Uses adrenaline shake from `logic.js` |
-| Physics step | `sync.ts` | `physicsSubsteps` fixed steps (0…5) per frame — see below |
-| Game rules | `sync.ts` | `checkGameLogic()` after step |
+| Physics step | `sync.ts` | `physicsSubsteps` fixed `sim.step`s (0…5) per frame — see above |
+| Game rules | `src/sim/` (rules) → `core.ts` | The sim applies them each step; `checkGameLogic()` presents its events after the steps |
 | Sync + render | `sync.ts` | Transforms → Filament, `view.render()` |
 | HUD | `game/systems/hud-controller.ts` | Single frame entry for bars, ability HUD, goal FX, desync display |
 
@@ -99,14 +102,14 @@ Ability **spawn** handlers remain in `src/abilities/` (composed via `ABILITY_SLI
 |------|---------|----------------|
 | `loop.ts` | `loop` | rAF scheduling, pause branch, `frameDt` / `physicsClock.advance()` → `simDt`, `physicsSubsteps` |
 | `logic.js` | `updateGameState` | Ghost, adrenaline/FOV/shake, ability state machine |
-| `frame-input.ts` | `tickFrameInput` | Key debounce, marble impulses, magnet |
+| `frame-input.ts` | `tickFrameInput` | Key debounce, orbit camera, charge meters, magnet |
 | `camera.ts` | `updateCamera` | All camera modes + collision avoidance |
 | `dynamics-tick.js` | `tickSceneDynamics` | Kinematic bodies, collectible pickup |
 | `hud-tick.js` | `tickHudCooldownBars` | Legacy runtime slice called only by `HudController` |
 | `effects-tick.ts` | `tickActiveProjectiles` | Active bomb/missile/black-hole visuals + forces |
 | `finalize-frame.js` | `finalizeFrame` | Single HUD-controller entry + perf counters |
 | `game/systems/render-pipeline.ts` | `renderAndSync` | Main-thread frame and draw orchestrator |
-| `sync.ts` | `syncTransformsAndRender` | Fixed substeps, interpolated transform sync, Filament draw |
+| `sync.ts` | `syncTransformsAndRender` | Fixed sim steps, interpolated transform sync, Filament draw |
 | `speed-lines.js` | `init/update/renderSpeedLines` | Canvas overlay |
 | `helpers.ts` | transform/color helpers | Shared by render-phase modules |
 
@@ -116,9 +119,10 @@ Ability **spawn** handlers remain in `src/abilities/` (composed via `ABILITY_SLI
 2. **Orchestrator stays thin** — `RenderPipeline` only sequences subsystem/tick calls and owns draw dispatch.
 3. **No duplicate loops** — do not revive `core.js` monoliths from `docs/backups/`.
 4. **New per-frame behavior** — add it to a composed subsystem or the appropriate tick module and list its forwarded methods in that file's `defineSlice(...)` entry in `index.ts`, typed against the slice's `*Host`.
-5. **Physics impulses** that must affect the next step go in `frame-input.ts`, `effects-tick.ts`, or `logic.js` — before `syncTransformsAndRender()` — and follow the [fixed-step rules](#fixed-step-simulation) (Δv / acceleration × `simDt`, never per-frame constants).
+5. **Physics impulses** that must affect the next step go in `frame-input.ts`, `effects-tick.ts`, or `logic.js` — before `syncTransformsAndRender()` — and follow the [fixed-step rules](#fixed-step-simulation) (Δv / acceleration × `simDt`, never per-frame constants). Mechanics the sim owns (movement, ground jump, respawn, checkpoints, goals) change in `src/sim/`, not here.
 
 ## Related docs
 
 - [architecture/README.md](./README.md) — broader Phase A/B migration
+- [sim.md](./sim.md) — the deterministic sim every runtime steps
 - [language-strategy.md](./language-strategy.md) — when to extract pure TS systems from slices

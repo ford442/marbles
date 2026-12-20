@@ -7,7 +7,7 @@
  *   3. the greedy autopilot (level-lab `--greedy`), from the spawn or from a
  *      chosen point ("playtest from here")
  *   4. when the autopilot finishes from the real spawn, its inputs replayed as
- *      a ranked input track under RunSim, so the track is exactly what the
+ *      a ranked input track under the run sim, so the track is exactly what the
  *      server's verifier will replay: the map's publish solution.
  *
  * A failed autopilot doesn't make a map unwinnable (the greedy solver only
@@ -17,8 +17,7 @@
 import { mapToRuntimeLevel } from '../levels/map-normalize.js';
 import { buildHeadlessLevel } from '../game/headless/headless-level.js';
 import { greedySolve, reachabilitySmoke, staticChecks } from '../game/headless/level-checks.js';
-import { buildRunWorld } from '../game/ranked/run-world.ts';
-import { RunSim } from '../game/ranked/run-sim.ts';
+import { buildRunWorld, createRunSim } from '../game/ranked/run-world.ts';
 import { encodeInputTrackString, trackFromSolution, trackSteps, trimTrack } from '../game/ranked/input-track.ts';
 import { marblesInfo } from '../marbles_data.js';
 import type { MapDefinition, RuntimeLevel } from '../types/map.ts';
@@ -77,10 +76,10 @@ export async function checkMapWinnable(mapDef: MapDefinition, options: Autopilot
     // The same route as a ranked track, replayed under the verifier's rules.
     const info = marblesInfo.find((m) => m.id === marbleId) ?? marblesInfo[0]!;
     const world = await buildRunWorld(base, info);
-    const sim = new RunSim(world.host, world.marble, base);
+    const sim = createRunSim(world, base);
     const track = trackFromSolution(auto.inputs, info.id, world.worldHash, world.kernels.backend);
     for (const input of trackSteps(track)) {
-        sim.step(input);
+        sim.step([input]);
         if (sim.done) break;
     }
     if (!sim.finished) {

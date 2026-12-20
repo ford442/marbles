@@ -20,9 +20,13 @@ import { GamePhysicsQueries } from '../systems/physics-queries.ts';
 import { DEFAULT_FIXED_STEP } from '../systems/fixed-step-clock.ts';
 import { preloadZoneModules } from '../../zone-setup/registry.js';
 import { quatFromYawPitchRoll } from '../../math.ts';
+import { createMarbleBody, marbleBodySpec } from '../../sim/spawn.ts';
+import { seededRandom } from '../../sim/rng.ts';
 
-/** Marbles below this height are respawned in-game (game-logic/core.js). */
-export const KILL_PLANE_Y = -20;
+/** Marbles below this height respawn (src/sim/tuning.ts). */
+export { KILL_PLANE_Y } from '../../sim/tuning.ts';
+export { isFiniteVec } from '../../sim/rules.ts';
+export { seededRandom };
 
 /**
  * Reference marble for completability: the default-unlocked starter
@@ -155,22 +159,6 @@ forwardMethods(HeadlessGame, 'physicsWorld', PHYSICS_WORLD_METHODS);
 export const HEADLESS_RANDOM_SEED = 0x5eed;
 
 /**
- * mulberry32: a small deterministic PRNG with Math.random's contract.
- * @param {number} seed
- * @returns {() => number}
- */
-export function seededRandom(seed) {
-    let a = seed >>> 0;
-    return () => {
-        a = (a + 0x6d2b79f5) >>> 0;
-        let t = a;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-/**
  * Build every zone of a runtime level (see map-normalize.js / DEV_LEVELS).
  * Console noise from zone builders is silenced unless `verbose`.
  * Some zones randomise their layout (castle, trampoline park, gravity well…),
@@ -231,29 +219,16 @@ function muteConsole() {
 }
 
 /**
- * Drop a reference marble at `pos`.
+ * Drop a reference marble at `pos`, built like every other marble
+ * (`marbleBodySpec`, src/sim/spawn.ts).
  * @param {HeadlessLevel} game
  * @param {{ x: number, y: number, z: number }} pos
- * @param {{ radius: number, friction: number, restitution: number, density: number, linearDamping?: number, angularDamping?: number }} [marble]
+ * @param {import('../../sim/spawn.ts').SimMarbleInfo} [marble]
  */
 export function spawnReferenceMarble(game, pos, marble = REFERENCE_MARBLE) {
-    const body = game.world.createRigidBody(
-        RAPIER.RigidBodyDesc.dynamic()
-            .setTranslation(pos.x, pos.y, pos.z)
-            .setLinearDamping(marble.linearDamping ?? 0)
-            .setAngularDamping(marble.angularDamping ?? 0)
-            .setCanSleep(false)
-            .setCcdEnabled(true),
-    );
-    game.world.createCollider(
-        RAPIER.ColliderDesc.ball(marble.radius)
-            .setFriction(marble.friction)
-            .setRestitution(marble.restitution)
-            .setDensity(marble.density),
-        body,
-    );
+    const { rigidBody } = createMarbleBody(RAPIER, game.world, marbleBodySpec(marble, pos));
     /** @type {HeadlessMarble} */
-    const entry = { rigidBody: body, initialPos: { ...pos }, respawnPos: { ...pos }, radius: marble.radius };
+    const entry = { rigidBody, initialPos: { ...pos }, respawnPos: { ...pos }, radius: marble.radius || 0.5 };
     game.marbles.push(entry);
     game.playerMarble = entry;
     return entry;
@@ -314,11 +289,6 @@ export function stepHeadless(game, steps, { beforeStep, afterStep } = {}) {
         if (afterStep?.(game, i)) return i + 1;
     }
     return steps;
-}
-
-/** @param {{ x: number, y: number, z: number }} v */
-export function isFiniteVec(v) {
-    return Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 }
 
 /** @typedef {{ x: readonly [number, number], y: readonly [number, number], z: readonly [number, number] }} GoalRange */

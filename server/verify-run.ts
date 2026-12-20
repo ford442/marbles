@@ -1,8 +1,8 @@
 /**
  * Server-side run verification (anti-cheat): replay a ranked run's input
  * track in the headless sim and report the official result. The browser
- * records runs with the same `buildRunWorld` + `RunSim` (src/game/ranked/),
- * so an honest run replays to the same step count bit for bit.
+ * records runs with the same `buildRunWorld` + `createRunSim` (the sim in
+ * src/sim/), so an honest run replays to the same step count bit for bit.
  *
  * The verifier also generates the run's position ghost (`m3g1:`,
  * replay-codec.ts) from the verified replay; that, not anything the client
@@ -15,8 +15,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { mapToRuntimeLevel } from '../src/levels/map-normalize.js';
 import { marblesInfo } from '../src/marbles_data.js';
 import { initHeadlessRapier } from '../src/game/headless/headless-level.js';
-import { buildRunWorld, fingerprintsEqual } from '../src/game/ranked/run-world.ts';
-import { MAX_RUN_STEPS, RunSim } from '../src/game/ranked/run-sim.ts';
+import { MAX_RUN_STEPS, buildRunWorld, createRunSim, fingerprintsEqual } from '../src/game/ranked/run-world.ts';
 import { RUN_STEP_HZ, decodeInputTrackString, trackSteps, type InputTrack } from '../src/game/ranked/input-track.ts';
 import { mapHash } from '../src/game/ranked/map-hash.ts';
 import { JS_SIM_KERNELS, createWasmSimKernels, type SimKernels } from '../src/wasm-bridge.js';
@@ -24,7 +23,12 @@ import { loadMarblePhysicsWasmForNode } from './wasm-kernels.mjs';
 import { REPLAY_HZ, encodeReplayString, type ReplayFrame } from '../src/game/systems/replay-codec.ts';
 import type { MapDefinition } from '../src/types/map.ts';
 
-export const RANKED_FORMAT_VERSION = 1;
+/**
+ * The ranked rules a verified run was replayed under (recorded with it as
+ * `verifierVersion`). 2: the ground-jump probe follows gravity (src/sim/rules.ts),
+ * which only changes runs with a negative-gravity marble (anti_matter).
+ */
+export const RANKED_FORMAT_VERSION = 2;
 
 export interface VerifyRequest {
     map: unknown;
@@ -107,11 +111,11 @@ export async function verifyRun(req: VerifyRequest): Promise<VerifyResponse> {
             + `(client ${track.worldHash.join(':')}, server ${world.worldHash.join(':')})`, { worldHash: world.worldHash });
     }
 
-    const sim = new RunSim(world.host, world.marble, level);
+    const sim = createRunSim(world, level);
     const rb = world.marble.rigidBody;
     const frames: ReplayFrame[] = [frameOf(rb, 0)];
     for (const input of trackSteps(track)) {
-        sim.step(input);
+        sim.step([input]);
         if (sim.steps % STEPS_PER_GHOST_FRAME === 0 || sim.done) frames.push(frameOf(rb, sim.steps));
         if (sim.done) break;
     }

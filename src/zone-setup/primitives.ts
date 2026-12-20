@@ -23,7 +23,7 @@ import type {
     TriggerZone,
 } from '../types/generated/map-schema.ts';
 import { quatFromYawPitchRoll, quatMultiply, quatRotateVec3, type Quat, type Vec3 } from '../math.ts';
-import { applyVelocityChange, type ImpulseBody } from '../game/systems/body-impulse.ts';
+import { applyVelocityChange, type ImpulseBody } from '../sim/body.ts';
 import type { SimColliderSpec } from '../game/systems/physics-world.ts';
 import type { SimKernels } from '../wasm-bridge.js';
 

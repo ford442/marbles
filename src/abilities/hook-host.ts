@@ -58,10 +58,9 @@ export type EndRewindHost = Pick<FrameState, 'isRewinding' | 'playerMarble'> & P
 export type JumpHost =
     & Pick<FrameState,
         | 'playerMarble' | 'isChargingJump' | 'jumpCharge' | 'hasDoubleJumped' | 'jumpCount' | 'aimYaw'
-        | 'activeEffects' | 'jumpBarEl'>
-    & Pick<AbilityHost, 'multiplayerMode' | 'network'>
-    & Pick<FrameExtras, 'abilitySystem' | 'awardTrickPoints'>
-    & Pick<InputSystem, 'isGrounded' | 'getWallContact'>
+        | 'jumpBarEl'>
+    & Pick<FrameExtras, 'abilitySystem' | 'awardTrickPoints' | 'playerCommands' | 'sim' | 'rankedRun'>
+    & Pick<InputSystem, 'getWallContact'>
     & Partial<Pick<AbilityDoubleJump, 'executeDoubleJump'>>;
 
 /** Members the registry entries themselves touch. */

@@ -40,7 +40,7 @@ import { resetDesyncIndicator } from '../game/network/desync-indicator.ts';
  *         | 'rotatingPlatforms' | 'ghostEntity' | 'ghostMaterialInstance' | 'ghostLightEntity'
  *         | 'portalA' | 'portalB' | 'adrenaline' | 'nearMisses' | 'dynamicBodies'>
  *     & Pick<PhysicsWorldHost, 'staticBatchResources' | 'staticBatchStats' | '_staticBoxBatchGroups' | '_decorativeBatchGroups'>
- *     & Pick<FrameExtras, 'zoneScope' | 'rankedRun'>
+ *     & Pick<FrameExtras, 'zoneScope' | 'rankedRun' | 'sim' | 'simEvents' | 'playerCommands'>
  *     & Partial<MultiplayerContext>
  *     & TouchControlsContext
  *     & Pick<MarbleRegistry, 'resetPlayerAbilityState'>
@@ -67,6 +67,10 @@ export class InitCleanup {
         // its world) before anything below removes bodies from the game world.
         this.game.rankedRun?.dispose()
         this.game.rankedRun = null
+        // The level's sim goes with its marbles; undelivered events and input are dropped.
+        this.game.sim = null
+        if (this.game.simEvents) this.game.simEvents.length = 0
+        this.game.playerCommands.reset()
         unloadLevelBehaviors(this.game);
         // Before marbles are removed: drops grapple/double-jump/charge state.
         this.game.resetPlayerAbilityState()

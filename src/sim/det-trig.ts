@@ -1,5 +1,6 @@
 /**
- * Deterministic sine / cosine for the ranked-run input path.
+ * Deterministic sine / cosine for aim directions (ranked runs and the live game
+ * both move the marble through `sim/movement.ts`, which evaluates aim here).
  *
  * `Math.sin` / `Math.cos` are not specified bit-exactly: V8 (Chrome, Edge,
  * Node) ships an fdlibm port, other engines may use the platform libm. A
@@ -62,6 +63,12 @@ export function wrapYawUnits(units: number): number {
 export function yawUnitsFromRadians(rad: number): number {
     if (!Number.isFinite(rad)) return 0;
     return wrapYawUnits(Math.round(rad / RAD_PER_UNIT));
+}
+
+/** Nearest yaw unit for an angle in degrees (whole and 1/16° angles are exact). */
+export function yawUnitsFromDegrees(deg: number): number {
+    if (!Number.isFinite(deg)) return 0;
+    return wrapYawUnits(Math.round((deg / 360) * YAW_UNITS));
 }
 
 /** Yaw units back to radians in [0, 2π). */

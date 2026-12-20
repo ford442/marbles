@@ -8,10 +8,13 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import {
     KILL_PLANE_Y, isFiniteVec, inGoalRange, spawnReferenceMarble, stepHeadless,
 } from './headless-level.js';
-import { applyVelocityChange } from '../systems/body-impulse.ts';
-import { JUMP_DV_MAX, JUMP_DV_MIN } from '../../abilities/movement-tuning.js';
+import { headlessSimEnvironment } from './sim-environment.ts';
+import { createSim } from '../../sim/sim.ts';
+import { KEY_FORWARD, quantizeJumpCharge, solutionSegmentCommand } from '../../sim/command.ts';
+import { yawUnitsFromDegrees } from '../../sim/det-trig.ts';
+import { isGrounded as simIsGrounded } from '../../sim/rules.ts';
+import { BASE_MOVE_IMPULSE } from '../../sim/tuning.ts';
 import { DEFAULT_FIXED_STEP } from '../systems/fixed-step-clock.ts';
-import { BASE_MOVE_IMPULSE, moveImpulsePerStep } from '../movement-model.js';
 
 /** Spawn must have ground within this distance straight below it. */
 export const SPAWN_GROUND_MAX_DIST = 30;
@@ -174,13 +177,31 @@ function toVec(v) {
 }
 
 /**
+ * The sim's grounded probe (src/sim/rules.ts), which gates ground jumps.
  * @param {HeadlessLevel} game
  * @param {HeadlessMarble} marble
  */
 function isGrounded(game, marble) {
-    const p = marble.rigidBody.translation();
-    const hit = game.physicsQueries.castRay(p, DOWN, marble.radius + 0.2, { excludeBody: marble.rigidBody, excludeSensors: true });
-    return Boolean(hit);
+    return simIsGrounded(game.physicsQueries, marble.rigidBody, marble.radius);
+}
+
+/**
+ * The reference marble at spawn and a sim over the level: the harness and the
+ * autopilot step through the same `Sim.step` as ranked runs and the live game
+ * (movement, ground jump, respawn rules).
+ * @param {HeadlessLevel} game
+ * @param {RuntimeLevel} level
+ */
+function referenceSim(game, level) {
+    const marble = spawnReferenceMarble(game, level.spawn);
+    const env = headlessSimEnvironment(/** @type {import('./sim-environment.ts').HeadlessSimHost} */ (/** @type {unknown} */ (game)));
+    const sim = createSim({ rapier: RAPIER, level, env, players: [{ marble, radius: marble.radius }] });
+    return { sim, marble };
+}
+
+/** @param {import('../../sim/sim.ts').SimEvent[]} events */
+function fellThisStep(events) {
+    return events.some((e) => e.type === 'respawn' && e.reason === 'fall');
 }
 
 /**
@@ -219,56 +240,33 @@ export function reachabilitySmoke(game, level) {
     return { problems, grounded, fellAt, reachedGoal, final: marble.rigidBody.translation() };
 }
 
-/** Same impulse the game applies per 60 Hz frame for held movement keys (frame-input.ts). */
+/** Flat held-key impulse per step (movement model 1; src/sim/movement.ts). */
 export const MOVE_IMPULSE_PER_STEP = BASE_MOVE_IMPULSE;
 
 /**
- * Replay a map's `solution` input track on the reference marble.
- * Movement mirrors frame-input.ts (aim-relative impulses); `jump` applies a
- * ground jump on the segment's first step if grounded, with Δv from
- * `jumpCharge` (0 → JUMP_DV_MIN, 1 → JUMP_DV_MAX, default 1).
+ * Replay a map's `solution` input track on the reference marble through the
+ * sim (`solutionSegmentCommand`: aim-relative movement; `jump` is a ground
+ * jump on the segment's first step, `jumpCharge` 0 → JUMP_DV_MIN, 1 →
+ * JUMP_DV_MAX, default 1). Stops when the marble is inside any goal, falls or
+ * goes non-finite.
  * @param {HeadlessLevel} game
  * @param {RuntimeLevel} level
  * @returns {{ reached: boolean, timeSec: number, fell: boolean, final: { x: number, y: number, z: number } }}
  */
 export function replaySolution(game, level) {
-    const marble = spawnReferenceMarble(game, level.spawn);
-    const rb = marble.rigidBody;
+    const { sim, marble } = referenceSim(game, level);
     const goals = level.goals || [];
-    let step = 0;
     for (const seg of level.solution?.inputs ?? []) {
-        const yaw = ((seg.yawDeg ?? 0) * Math.PI) / 180;
-        const fwd = { x: Math.sin(yaw), z: Math.cos(yaw) };
-        const right = { x: Math.sin(yaw - Math.PI / 2), z: Math.cos(yaw - Math.PI / 2) };
-        const keys = new Set(seg.keys ?? []);
-        let done = false;
-        stepHeadless(game, seg.frames, {
-            beforeStep: (_g, i) => {
-                const k = moveImpulsePerStep(level.movementModel, rb.mass());
-                let ix = 0;
-                let iz = 0;
-                if (keys.has('forward')) { ix += fwd.x * k; iz += fwd.z * k; }
-                if (keys.has('back')) { ix -= fwd.x * k; iz -= fwd.z * k; }
-                if (keys.has('left')) { ix += right.x * k; iz += right.z * k; }
-                if (keys.has('right')) { ix -= right.x * k; iz -= right.z * k; }
-                if (ix || iz) rb.applyImpulse({ x: ix, y: 0, z: iz }, true);
-                if (i === 0 && keys.has('jump') && isGrounded(game, marble)) {
-                    const charge = Math.min(Math.max(seg.jumpCharge ?? 1, 0), 1);
-                    applyVelocityChange(rb, { x: 0, y: JUMP_DV_MIN + (JUMP_DV_MAX - JUMP_DV_MIN) * charge, z: 0 });
-                }
-            },
-            afterStep: () => {
-                step++;
-                const p = rb.translation();
-                if (goals.some((goal) => inGoalRange(goal, p))) { done = true; return true; }
-                return p.y < KILL_PLANE_Y || !isFiniteVec(p);
-            },
-        });
-        const p = rb.translation();
-        if (done) return { reached: true, timeSec: step * DEFAULT_FIXED_STEP, fell: false, final: p };
-        if (p.y < KILL_PLANE_Y || !isFiniteVec(p)) return { reached: false, timeSec: step * DEFAULT_FIXED_STEP, fell: true, final: p };
+        const first = solutionSegmentCommand(seg);
+        const held = { ...first, jump: -1 };
+        for (let i = 0; i < seg.frames; i++) {
+            const events = sim.step([i === 0 ? first : held]);
+            const p = marble.rigidBody.translation();
+            if (goals.some((goal) => inGoalRange(goal, p))) return { reached: true, timeSec: sim.time, fell: false, final: p };
+            if (sim.failure !== null || fellThisStep(events)) return { reached: false, timeSec: sim.time, fell: true, final: p };
+        }
     }
-    return { reached: false, timeSec: step * DEFAULT_FIXED_STEP, fell: false, final: rb.translation() };
+    return { reached: false, timeSec: sim.time, fell: false, final: marble.rigidBody.translation() };
 }
 
 /** Default allowed relative deviation of a solution's time from medals.parTime. */
@@ -341,7 +339,7 @@ export function staticChecks(game, level) {
  * @param {{ waypoints?: Array<Waypoint | Waypoint['at']>, maxSteps?: number, maxSpeed?: number, ledgeJumps?: boolean, yawStepDeg?: number, hysteresis?: number }} [options]
  */
 export function autopilotSolve(game, level, { waypoints = [], maxSteps = 3600, maxSpeed = 9, ledgeJumps = true, yawStepDeg = 5, hysteresis = 0 } = {}) {
-    const marble = spawnReferenceMarble(game, level.spawn);
+    const { sim, marble } = referenceSim(game, level);
     const rb = marble.rigidBody;
     const goals = level.goals || [];
     const target = goals[0]?.range;
@@ -375,69 +373,68 @@ export function autopilotSolve(game, level, { waypoints = [], maxSteps = 3600, m
     let lastGroundedLeg = 0;
     let lastGroundedStep = 0;
 
-    stepHeadless(game, maxSteps, {
-        beforeStep: (_g, i) => {
-            const p = rb.translation();
-            const v = rb.linvel();
-            // `route` always ends with the goal leg and `leg` never passes it.
-            let wp = /** @type {RouteLeg} */ (route[leg]);
-            while (leg < route.length - 1 && Math.hypot(wp.at.x - p.x, wp.at.z - p.z) < wp.radius) {
-                if (wp.jump != null && isGrounded(game, marble)) pendingJump = wp.jump;
-                leg++;
-                wp = /** @type {RouteLeg} */ (route[leg]);
-            }
-            const dx = wp.at.x - p.x;
-            const dz = wp.at.z - p.z;
-            const dist = Math.hypot(dx, dz) || 1;
-            const speed = Math.min(wp.speed, 1.5 + dist * 2);
-            const ex = (dx / dist) * speed - v.x;
-            const ez = (dz / dist) * speed - v.z;
-            const yawDeg = (Math.round((Math.atan2(ex, ez) * 180) / Math.PI / yawStepDeg) * yawStepDeg + 360) % 360;
-            // Optional hysteresis keeps the forward key from toggling every step.
-            const err = Math.hypot(ex, ez);
-            thrusting = thrusting ? err > 0.6 - hysteresis : err > 0.6 + hysteresis;
-            /** @type {string[]} */
-            const keys = thrusting ? ['forward'] : [];
+    for (let i = 0; i < maxSteps; i++) {
+        const p = rb.translation();
+        const v = rb.linvel();
+        // `route` always ends with the goal leg and `leg` never passes it.
+        let wp = /** @type {RouteLeg} */ (route[leg]);
+        while (leg < route.length - 1 && Math.hypot(wp.at.x - p.x, wp.at.z - p.z) < wp.radius) {
+            if (wp.jump != null && isGrounded(game, marble)) pendingJump = wp.jump;
+            leg++;
+            wp = /** @type {RouteLeg} */ (route[leg]);
+        }
+        const dx = wp.at.x - p.x;
+        const dz = wp.at.z - p.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const speed = Math.min(wp.speed, 1.5 + dist * 2);
+        const ex = (dx / dist) * speed - v.x;
+        const ez = (dz / dist) * speed - v.z;
+        const yawDeg = (Math.round((Math.atan2(ex, ez) * 180) / Math.PI / yawStepDeg) * yawStepDeg + 360) % 360;
+        // Optional hysteresis keeps the forward key from toggling every step.
+        const err = Math.hypot(ex, ez);
+        thrusting = thrusting ? err > 0.6 - hysteresis : err > 0.6 + hysteresis;
+        /** @type {string[]} */
+        const keys = thrusting ? ['forward'] : [];
 
-            const grounded = isGrounded(game, marble);
-            if (grounded) { lastGroundedLeg = leg; lastGroundedStep = i; }
-            let charge = /** @type {number | null} */ (null);
-            if (pendingJump != null && grounded) { charge = pendingJump; pendingJump = null; }
-            if (charge == null && grounded && i - lastJump > 45) {
-                const aim = Math.atan2(dx, dz);
-                const ahead = { x: p.x + Math.sin(aim) * 1.5, y: p.y, z: p.z + Math.cos(aim) * 1.5 };
-                const ledge = ledgeJumps && !game.physicsQueries.castRay(ahead, DOWN, 4, { excludeBody: rb, excludeSensors: true });
-                const goalAbove = leg === route.length - 1 && centre.y > p.y + 1.5 && dist < 14;
-                if (ledge || goalAbove) charge = 1;
-            }
-            if (charge != null) { keys.push('jump'); lastJump = i; }
+        const grounded = isGrounded(game, marble);
+        if (grounded) { lastGroundedLeg = leg; lastGroundedStep = i; }
+        let charge = /** @type {number | null} */ (null);
+        if (pendingJump != null && grounded) { charge = pendingJump; pendingJump = null; }
+        if (charge == null && grounded && i - lastJump > 45) {
+            const aim = Math.atan2(dx, dz);
+            const ahead = { x: p.x + Math.sin(aim) * 1.5, y: p.y, z: p.z + Math.cos(aim) * 1.5 };
+            const ledge = ledgeJumps && !game.physicsQueries.castRay(ahead, DOWN, 4, { excludeBody: rb, excludeSensors: true });
+            const goalAbove = leg === route.length - 1 && centre.y > p.y + 1.5 && dist < 14;
+            if (ledge || goalAbove) charge = 1;
+        }
+        if (charge != null) { keys.push('jump'); lastJump = i; }
 
-            const yaw = (yawDeg * Math.PI) / 180;
-            if (keys.includes('forward')) {
-                rb.applyImpulse({ x: Math.sin(yaw) * MOVE_IMPULSE_PER_STEP, y: 0, z: Math.cos(yaw) * MOVE_IMPULSE_PER_STEP }, true);
-            }
-            if (charge != null) applyVelocityChange(rb, { x: 0, y: JUMP_DV_MIN + (JUMP_DV_MAX - JUMP_DV_MIN) * charge, z: 0 });
+        const command = {
+            keys: thrusting ? KEY_FORWARD : 0,
+            yaw: yawUnitsFromDegrees(yawDeg),
+            jump: charge != null ? quantizeJumpCharge(charge) : -1,
+            respawn: false,
+        };
+        const events = sim.step([command]);
+        steps++;
 
-            const last = inputs[inputs.length - 1];
-            // A jump fires on a segment's first frame, so it always opens one;
-            // coasting segments merge regardless of yaw (no key, no effect).
-            const coast = keys.length === 0 && last?.keys.length === 0;
-            if (last && charge == null && (coast || (!last.keys.includes('jump') && last.yawDeg === yawDeg && last.keys.join() === keys.join()))) {
-                last.frames++;
-            } else {
-                /** @type {{ frames: number, keys: string[], yawDeg: number, jumpCharge?: number }} */
-                const seg = { frames: 1, keys, yawDeg };
-                if (charge != null && charge !== 1) seg.jumpCharge = charge;
-                inputs.push(seg);
-            }
-        },
-        afterStep: () => {
-            steps++;
-            const p = rb.translation();
-            if (goals.some((g) => inGoalRange(g, p))) { reached = true; return true; }
-            return p.y < KILL_PLANE_Y || !isFiniteVec(p);
-        },
-    });
+        const last = inputs[inputs.length - 1];
+        // A jump fires on a segment's first frame, so it always opens one;
+        // coasting segments merge regardless of yaw (no key, no effect).
+        const coast = keys.length === 0 && last?.keys.length === 0;
+        if (last && charge == null && (coast || (!last.keys.includes('jump') && last.yawDeg === yawDeg && last.keys.join() === keys.join()))) {
+            last.frames++;
+        } else {
+            /** @type {{ frames: number, keys: string[], yawDeg: number, jumpCharge?: number }} */
+            const seg = { frames: 1, keys, yawDeg };
+            if (charge != null && charge !== 1) seg.jumpCharge = charge;
+            inputs.push(seg);
+        }
+
+        const after = rb.translation();
+        if (goals.some((g) => inGoalRange(g, after))) { reached = true; break; }
+        if (sim.failure !== null || fellThisStep(events)) break;
+    }
     return { reached, timeSec: steps * DEFAULT_FIXED_STEP, inputs: reached ? inputs : [], final: rb.translation(), leg, lastGroundedLeg, lastGroundedStep };
 }
 

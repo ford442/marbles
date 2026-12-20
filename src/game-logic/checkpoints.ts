@@ -20,6 +20,10 @@ export class GameLogicCheckpoints {
         this.game = game;
     }
 
+    /**
+     * Light up a checkpoint the sim reported `marble` reached (the sim already
+     * moved the marble's respawn point there; src/sim/sim.ts). Once per level.
+     */
     activateCheckpoint(checkpoint: Checkpoint, marble: MarbleObject): void {
         if (checkpoint.activated) return
         
@@ -47,15 +51,13 @@ export class GameLogicCheckpoints {
             audio.playGoal(checkpoint.pos)
         }
         
-        marble.respawnPos = { x: checkpoint.pos.x, y: checkpoint.pos.y + 1.0, z: checkpoint.pos.z }
-        
         if (this.game.levelStartTime) {
             const splitTimeMs = Date.now() - this.game.levelStartTime;
             const splitTimeSec = (splitTimeMs / 1000).toFixed(2);
             this.game.showTrickMessage(`Checkpoint! Split: ${splitTimeSec}s`, '#00ff00');
         }
 
-        console.log(`[GAME] Checkpoint activated by ${marble.name || 'marble'}! New respawn set.`)
+        console.log(`[GAME] Checkpoint activated by ${marble.name || 'marble'}!`)
     }
     
     triggerCheckpointFlash(): void {

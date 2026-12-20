@@ -38,7 +38,8 @@
     "test:e2e:render-backend": "node tests/e2e/render-backend.cjs",
     "lint": "eslint src tests scripts --ext .js,.cjs,.mjs,.ts --ignore-pattern tests/e2e --quiet",
     "pretypecheck": "node scripts/doctor.mjs --deps",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && npm run typecheck:sim --silent",
+    "typecheck:sim": "tsc --noEmit -p tsconfig.sim.json",
     "typecheck:coverage": "node scripts/ts-coverage.mjs",
     "level:lab": "node --experimental-strip-types --no-warnings scripts/level-lab.mjs",
     "level:gen": "node --experimental-strip-types --no-warnings scripts/level-gen.mjs"

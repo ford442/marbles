@@ -7,6 +7,9 @@ import { audio } from '../../audio/audio-engine.ts';
 import { applyFullPreset } from '../../material-system.ts';
 import { CUBE_VERTICES, CUBE_INDICES } from '../../cube-geometry.ts';
 import { DEFAULT_FIXED_STEP } from './fixed-step-clock.ts';
+import { applyMovement } from '../../sim/movement.ts';
+import { yawUnitsFromRadians } from '../../sim/det-trig.ts';
+import { simKeysFromInputBits } from '../network/movement-bits.ts';
 import {
     batchBoxGeometry,
     batchGeometry,
@@ -93,6 +96,8 @@ export interface PhysicsWorldHost {
     world: RAPIER.World;
     physicsGravity?: Vec3;
     physicsClock?: { readonly step: number } | null;
+    /** The loaded level's held-key movement model (src/sim/movement.ts). */
+    movementModel?: number | null;
     physicsBackend?: {
         isWorkerMode?(): boolean;
         step(): void;
@@ -726,23 +731,16 @@ export class PhysicsWorld {
      * Held-key impulses for a network marble. `scale` is simulated seconds × 60
      * (as in `frame-input.ts`); the impulse is deliberately not mass-scaled.
      */
+    /**
+     * Party Race host: one step of a networked player's held movement
+     * (`bits` from `encodeInputSnapshot`, `yaw` in radians), through the sim's
+     * movement (`applyMovement`), `scale` steps of 1/60 s.
+     */
     applyInputToMarble(playerId: string, bits: number, yaw: number, pitch: number, scale = 1): void {
         const g = this.game;
         const entry = g.networkMarbles?.get(playerId);
         if (!entry?.rigidBody) return;
-
-        const impulseStrength = 0.5 * scale;
-        const forwardX = Math.sin(yaw);
-        const forwardZ = Math.cos(yaw);
-        const rightX = Math.sin(yaw - Math.PI / 2);
-        const rightZ = Math.cos(yaw - Math.PI / 2);
-        const body = entry.rigidBody;
-
-        if (bits & 1) body.applyImpulse({ x: forwardX * impulseStrength, y: 0, z: forwardZ * impulseStrength }, true);
-        if (bits & 2) body.applyImpulse({ x: -forwardX * impulseStrength, y: 0, z: -forwardZ * impulseStrength }, true);
-        if (bits & 4) body.applyImpulse({ x: rightX * impulseStrength, y: 0, z: rightZ * impulseStrength }, true);
-        if (bits & 8) body.applyImpulse({ x: -rightX * impulseStrength, y: 0, z: -rightZ * impulseStrength }, true);
-
+        applyMovement(entry.rigidBody, simKeysFromInputBits(bits), yawUnitsFromRadians(yaw), g.movementModel, scale);
         void pitch;
     }
 

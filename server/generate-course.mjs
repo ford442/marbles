@@ -31,8 +31,7 @@ const { generateCourse } = await import('../src/levels/procgen/validate.ts');
 const { deriveSeed } = await import('../src/levels/procgen/rng.ts');
 const { serializeMap } = await import('../src/levels/procgen/format.ts');
 const { mapToRuntimeLevel } = await import('../src/levels/map-normalize.js');
-const { buildRunWorld } = await import('../src/game/ranked/run-world.ts');
-const { RunSim } = await import('../src/game/ranked/run-sim.ts');
+const { buildRunWorld, createRunSim } = await import('../src/game/ranked/run-world.ts');
 const { encodeInputTrackString, trackFromSolution, trackSteps, trimTrack } = await import('../src/game/ranked/input-track.ts');
 const { marblesInfo } = await import('../src/marbles_data.js');
 
@@ -42,10 +41,10 @@ async function rankedTrack(map, marbleId) {
     if (!info) throw new Error(`unknown marble "${marbleId}"`);
     const level = mapToRuntimeLevel(map, 'json');
     const world = await buildRunWorld(level, info);
-    const sim = new RunSim(world.host, world.marble, level);
+    const sim = createRunSim(world, level);
     const track = trackFromSolution(map.solution.inputs, info.id, world.worldHash, world.kernels.backend);
     for (const input of trackSteps(track)) {
-        sim.step(input);
+        sim.step([input]);
         if (sim.done) break;
     }
     if (!sim.finished) return { reason: 'the recorded solution does not finish under ranked rules' };

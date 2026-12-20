@@ -356,7 +356,7 @@
     "movementModel": {
       "type": "integer",
       "enum": [1, 2],
-      "description": "Held-key movement: 1 (default) = flat impulse, light marbles accelerate harder; 2 = impulse scaled by mass so every marble accelerates like the reference marble (solutions are unaffected). See src/game/movement-model.js."
+      "description": "Held-key movement: 1 (default) = flat impulse, light marbles accelerate harder; 2 = impulse scaled by mass so every marble accelerates like the reference marble (solutions are unaffected). See src/sim/movement.ts."
     },
     "goalless": {
       "type": "boolean",

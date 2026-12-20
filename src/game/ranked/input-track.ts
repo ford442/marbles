@@ -20,34 +20,29 @@
  * A segment holds `frames` identical steps. Jump and respawn are one-shot
  * events applied on a segment's first step only.
  */
-import { YAW_UNITS, wrapYawUnits } from './det-trig.ts';
+import { wrapYawUnits, YAW_UNITS } from '../../sim/det-trig.ts';
+import {
+    JUMP_CHARGE_STEPS, KEY_BACK, KEY_FORWARD, KEY_LEFT, KEY_MASK, KEY_RIGHT, NO_COMMAND, jumpChargeFromByte,
+    quantizeJumpCharge, solutionSegmentCommand, type SimCommand, type SolutionSegment,
+} from '../../sim/command.ts';
+import { SIM_STEP_HZ } from '../../sim/tuning.ts';
 
 export const INPUT_TRACK_MAGIC = 'M3I1';
 export const INPUT_TRACK_VERSION = 1;
 export const INPUT_TRACK_PREFIX = 'm3i1:';
-/** Ranked runs step at the headless harness rate (DEFAULT_FIXED_STEP). */
-export const RUN_STEP_HZ = 60;
+/** Ranked runs step at the sim rate. */
+export const RUN_STEP_HZ = SIM_STEP_HZ;
 
-export const KEY_FORWARD = 1;
-export const KEY_BACK = 2;
-export const KEY_LEFT = 4;
-export const KEY_RIGHT = 8;
-const KEY_MASK = 0x0f;
+// A track stores sim commands (src/sim/command.ts) field for field.
+export {
+    JUMP_CHARGE_STEPS, KEY_BACK, KEY_FORWARD, KEY_LEFT, KEY_RIGHT, jumpChargeFromByte, quantizeJumpCharge,
+};
 const FLAG_JUMP = 0x10;
 const FLAG_RESPAWN = 0x20;
 const FLAG_YAW = 0x40;
 
-/** One fixed step of player input. */
-export interface StepInput {
-    /** Held movement keys (KEY_* bits). */
-    keys: number;
-    /** Aim in yaw units (det-trig.ts). */
-    yaw: number;
-    /** Jump released this step with this charge (0–JUMP_CHARGE_STEPS), or -1. */
-    jump: number;
-    /** Manual respawn requested this step. */
-    respawn: boolean;
-}
+/** One fixed step of player input: the sim command. */
+export type StepInput = SimCommand;
 
 export interface TrackSegment {
     frames: number;
@@ -71,21 +66,7 @@ export interface InputTrack {
     segments: TrackSegment[];
 }
 
-/** Jump charge resolution: 1/200, so the 0.05 steps authored solutions use stay exact. */
-export const JUMP_CHARGE_STEPS = 200;
-
-export const NO_INPUT: Readonly<StepInput> = Object.freeze({ keys: 0, yaw: 0, jump: -1, respawn: false });
-
-/** Jump charge 0–1 → wire byte. */
-export function quantizeJumpCharge(charge: number): number {
-    if (!Number.isFinite(charge)) return JUMP_CHARGE_STEPS;
-    return Math.round(Math.min(Math.max(charge, 0), 1) * JUMP_CHARGE_STEPS);
-}
-
-/** Wire byte → jump charge 0–1 (what the sim applies). */
-export function jumpChargeFromByte(byte: number): number {
-    return Math.min(Math.max(byte, 0), JUMP_CHARGE_STEPS) / JUMP_CHARGE_STEPS;
-}
+export const NO_INPUT: Readonly<StepInput> = NO_COMMAND;
 
 /** Run-length recorder: push one StepInput per fixed step. */
 export class InputTrackRecorder {
@@ -319,24 +300,23 @@ export function decodeInputTrackString(share: string): InputTrack {
 
 /**
  * A map `solution` (the authored / autopilot input format, float `yawDeg`)
- * as an input track. Yaw is quantised to the nearest unit, so the track is
- * close to — not bit-identical with — `replaySolution`'s Math.sin path; it
- * must be verified on its own (the editor does that before publishing).
+ * as an input track: the same sim commands `replaySolution` steps
+ * (`solutionSegmentCommand`), so it replays like the level harness does up to
+ * the ranked rules (every goal, fall respawns); the editor verifies it before
+ * publishing.
  */
 export function trackFromSolution(
-    inputs: ReadonlyArray<{ frames: number; keys?: readonly string[]; yawDeg?: number; jumpCharge?: number }>,
+    inputs: ReadonlyArray<SolutionSegment>,
     marbleId: string,
     worldHash: readonly [number, number],
     kernels: KernelBackend = 'js',
 ): InputTrack {
-    const KEY_BITS: Record<string, number> = { forward: KEY_FORWARD, back: KEY_BACK, left: KEY_LEFT, right: KEY_RIGHT };
     const segments: TrackSegment[] = [];
     let total = 0;
     for (const seg of inputs) {
-        const keys = (seg.keys ?? []).reduce((bits, k) => bits | (KEY_BITS[k] ?? 0), 0);
-        const yaw = wrapYawUnits(Math.round(((seg.yawDeg ?? 0) / 360) * YAW_UNITS));
-        const out: TrackSegment = { frames: seg.frames, keys, yaw };
-        if (seg.keys?.includes('jump')) out.jump = quantizeJumpCharge(seg.jumpCharge ?? 1);
+        const cmd = solutionSegmentCommand(seg);
+        const out: TrackSegment = { frames: seg.frames, keys: cmd.keys, yaw: cmd.yaw };
+        if (cmd.jump >= 0) out.jump = cmd.jump;
         segments.push(out);
         total += seg.frames;
     }

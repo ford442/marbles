@@ -23,6 +23,7 @@ import { AutoQualityGovernor } from './auto-quality-governor.js';
 import { LevelEffectBudget } from './level-effect-budget.js';
 import { LightingBudgetManager } from './lighting-budget.ts';
 import { FixedStepClock } from './game/systems/fixed-step-clock.ts';
+import { PlayerCommandSource } from './game/input/player-commands.ts';
 import { createRuntime } from './game/create-runtime.ts';
 import { registerServiceWorker } from './pwa/register-sw.ts';
 import { initInstallPrompt } from './pwa/install-prompt.js';
@@ -66,6 +67,7 @@ const MARBLE_REGISTRY_METHODS = [
     'updateActiveMarbleLight',
     'getLeader',
     'respawnToLastCheckpoint',
+    'presentRespawn',
     'resetMarbles',
     'processCollisionEvents',
     'resetPlayerAbilityState',
@@ -115,6 +117,9 @@ function buildGame(host) {
 
     // Fixed-step simulation clock (see docs/architecture/game-loop.md).
     host.physicsClock = new FixedStepClock();
+    // The local player's per-step sim command (live game and ranked runs).
+    host.playerCommands = new PlayerCommandSource(host);
+    host.simEvents = [];
 
     // Phase B composed subsystems: physicsQueries, physicsWorld, inputSystem,
     // marbleRegistry, abilitySystem, renderPipeline, levelLoader and

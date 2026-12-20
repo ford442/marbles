@@ -2,7 +2,7 @@
  * The world a ranked run is simulated in, built identically in the browser
  * and in the server verifier: the level's real zone code through
  * `buildHeadlessLevel` (Filament stubbed, Math.random seeded), plus the run
- * marble spawned exactly the way `MarbleRegistry._createMarbleBody` does.
+ * marble spawned like every marble (`marbleBodySpec`, src/sim/spawn.ts).
  *
  * `worldFingerprint` hashes every collider (shape, including trimesh and
  * convex-hull geometry, pose, surface, sensor, body type) in arena order. The browser records it in the input track and
@@ -12,15 +12,16 @@
  */
 import RAPIER from '@dimforge/rapier3d-compat';
 import { buildHeadlessLevel, type HeadlessLevel, type HeadlessMarble } from '../headless/headless-level.js';
-import { SPAWN_SLOTS } from '../../marbles/selection.js';
-import type { MarbleInfo } from '../../marbles/catalog-format.js';
+import { headlessSimEnvironment, type HeadlessSimHost } from '../headless/sim-environment.ts';
+import { createMarbleBody, marbleBodySpec, spawnPosition, type SimMarbleInfo } from '../../sim/spawn.ts';
+import { Fingerprint } from '../../sim/hash.ts';
+import { createSim, type Sim } from '../../sim/sim.ts';
 import { JS_SIM_KERNELS, type SimKernels } from '../../wasm-bridge.js';
 import type { RuntimeLevel } from '../../types/map.ts';
 import type { Vec3 } from '../../types/geometry.ts';
 
 /** Physical fields of a catalog marble the run uses. */
-export type RunMarbleInfo = Pick<MarbleInfo, 'id'> & Partial<Pick<MarbleInfo,
-    'radius' | 'density' | 'friction' | 'restitution' | 'gravityScale' | 'linearDamping' | 'angularDamping'>>;
+export type RunMarbleInfo = SimMarbleInfo & { id: string };
 
 export interface RunMarble extends HeadlessMarble {
     collider: RAPIER.Collider;
@@ -34,9 +35,7 @@ export interface RunCheckpoint {
 }
 
 /** The headless level a run steps, plus the state lists it reads (mirrored by bindGameState). */
-export type RunHost = HeadlessLevel & {
-    checkpoints: RunCheckpoint[];
-    dynamicObjects: Array<{ rigidBody: RAPIER.RigidBody }>;
+export type RunHost = HeadlessSimHost & {
     simKernels?: SimKernels | null;
 };
 
@@ -49,71 +48,23 @@ export interface RunWorld {
     kernels: SimKernels;
 }
 
-/** Spawn position for the player slot (createMarbles: slot 0, big marbles start higher). */
+/** Spawn position for the player slot (slot 0; big marbles start higher). */
 export function runSpawnPosition(spawn: Vec3, radius: number): Vec3 {
-    const slot = SPAWN_SLOTS[0] ?? { x: 0, y: 0, z: 0 };
-    return { x: spawn.x + slot.x, y: spawn.y + slot.y + Math.max(0, radius - 0.5), z: spawn.z + slot.z };
+    return spawnPosition(spawn, 0, radius);
 }
 
-/**
- * Create the run marble with the same descriptor as the game's player marble
- * (MarbleRegistry._createMarbleBody: CCD on, never sleeps, catalog damping /
- * gravity scale, restitution default 0.5, density only when truthy).
- */
+/** Create the run marble exactly as the game creates its player marble. */
 export function spawnRunMarble(host: HeadlessLevel, info: RunMarbleInfo, spawn: Vec3): RunMarble {
-    const radius = info.radius || 0.5;
-    const pos = runSpawnPosition(spawn, radius);
-    const desc = RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(pos.x, pos.y, pos.z)
-        .setCanSleep(false)
-        .setCcdEnabled(true);
-    if (info.gravityScale !== undefined) desc.setGravityScale(info.gravityScale);
-    if (info.linearDamping !== undefined) desc.setLinearDamping(info.linearDamping);
-    if (info.angularDamping !== undefined) desc.setAngularDamping(info.angularDamping);
-    const rigidBody = host.world.createRigidBody(desc);
-    const colliderDesc = RAPIER.ColliderDesc.ball(radius)
-        .setRestitution(info.restitution !== undefined ? info.restitution : 0.5);
-    if (info.density) colliderDesc.setDensity(info.density);
-    if (info.friction !== undefined) colliderDesc.setFriction(info.friction);
-    const collider = host.world.createCollider(colliderDesc, rigidBody);
-    const marble: RunMarble = { rigidBody, collider, initialPos: { ...pos }, respawnPos: { ...pos }, radius, info };
+    const spec = marbleBodySpec(info, runSpawnPosition(spawn, info.radius || 0.5));
+    const { rigidBody, collider } = createMarbleBody(RAPIER, host.world, spec);
+    const pos = spec.translation;
+    const marble: RunMarble = { rigidBody, collider, initialPos: { ...pos }, respawnPos: { ...pos }, radius: spec.radius, info };
     host.marbles.push(marble);
     host.playerMarble = marble;
     return marble;
 }
 
-// ── Fingerprint ───────────────────────────────────────────────────────────────
-
-const scratch = new DataView(new ArrayBuffer(8));
-
-/** Two independent 32-bit FNV-1a lanes over the float64 bit patterns. */
-class Fingerprint {
-    a = 0x811c9dc5;
-    b = 0x01000193 ^ 0x5bd1e995;
-
-    byte(v: number): void {
-        this.a = Math.imul(this.a ^ v, 0x01000193) >>> 0;
-        const b = Math.imul(this.b ^ v, 0x5bd1e995) >>> 0;
-        this.b = (b ^ (b >>> 15)) >>> 0;
-    }
-
-    num(v: number): void {
-        scratch.setFloat64(0, Object.is(v, -0) ? 0 : v, true);
-        for (let i = 0; i < 8; i++) this.byte(scratch.getUint8(i));
-    }
-
-    /** Length, then every element (float32 vertices / uint32 indices widen exactly to float64). */
-    floats(values: ArrayLike<number>): void {
-        this.num(values.length);
-        for (let i = 0; i < values.length; i++) this.num(values[i] as number);
-    }
-
-    vec(v: { x: number; y: number; z: number }): void {
-        this.num(v.x);
-        this.num(v.y);
-        this.num(v.z);
-    }
-}
+// ── Fingerprint ──────────────────────────────────────────────────────────────
 
 /** Hash every collider of `world` in arena order (see module comment). */
 export function worldFingerprint(world: RAPIER.World): [number, number] {
@@ -173,4 +124,23 @@ export async function buildRunWorld(level: RuntimeLevel, info: RunMarbleInfo, ke
     const worldHash = worldFingerprint(host.world);
     const marble = spawnRunMarble(host, info, level.spawn);
     return { host, marble, worldHash, kernels };
+}
+
+/** Longest run the verifier will replay (15 min at 60 Hz). */
+export const MAX_RUN_STEPS = 60 * 60 * 15;
+
+/**
+ * The sim a ranked run steps: the run world, its marble as player 0, the
+ * step cap. The browser (ranked-run.ts), the verifier, the editor's publish
+ * check and the daily-course generator all replay tracks through this.
+ */
+export function createRunSim(world: RunWorld, level: RuntimeLevel): Sim {
+    return createSim({
+        rapier: RAPIER,
+        level,
+        env: headlessSimEnvironment(world.host),
+        players: [{ marble: world.marble, radius: world.marble.radius }],
+        kernels: world.kernels,
+        maxSteps: MAX_RUN_STEPS,
+    });
 }

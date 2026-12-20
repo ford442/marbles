@@ -4,6 +4,7 @@ import {
     ALL_ABILITY_IDS,
     MAX_NETWORKED_ABILITY_IDS,
 } from '../../abilities/registry.js';
+import { MOVEMENT_KEY_CODES } from './movement-bits.ts';
 
 /**
  * What `encodeInputSnapshot` reads on the game. Every member is optional
@@ -24,11 +25,7 @@ export const NETWORKED_ABILITIES = ALL_ABILITY_IDS
     .map((id) => ({ id, bit: /** @type {number | null} */ (ABILITY_REGISTRY[id].netBit) }))
     .filter(/** @returns {e is { id: import('../../abilities/registry.js').AbilityId, bit: number }} */ (e) => e.bit !== null && e.bit >= 0 && e.bit < MAX_NETWORKED_ABILITY_IDS);
 
-/** Movement keys in bit order [0:7]. */
-export const MOVEMENT_KEY_CODES = [
-    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-    'KeyW', 'KeyS', 'KeyA', 'KeyD',
-];
+export { MOVEMENT_KEY_CODES };
 
 export const MOVEMENT_BITS = 8;
 export const ABILITY_BIT_OFFSET = MOVEMENT_BITS;

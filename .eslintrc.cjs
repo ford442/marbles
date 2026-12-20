@@ -16,6 +16,51 @@ const EULER_RULE = {
         + 'quatFromYawPitchRoll({ yaw, pitch, roll }) from src/math.ts.',
 };
 
+// src/sim/ (docs/architecture/sim.md) is the deterministic simulation every
+// runtime shares: it imports only itself (Rapier as types; the caller passes
+// the runtime in), and reads no wall clock, no Math.random and no
+// engine-dependent Math (V8 and SpiderMonkey round sin/cos/exp/… differently;
+// det-trig.ts has exact yaw trig). tsconfig.sim.json adds the no-DOM check.
+const SIM_BANNED_MATH = [
+    'random', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sinh', 'cosh', 'tanh',
+    'asinh', 'acosh', 'atanh', 'exp', 'expm1', 'log', 'log1p', 'log2', 'log10', 'pow', 'cbrt', 'hypot',
+];
+const SIM_RULES = {
+    '@typescript-eslint/no-restricted-imports': ['error', {
+        paths: [
+            {
+                name: '@dimforge/rapier3d-compat',
+                allowTypeImports: true,
+                message: 'The sim gets Rapier from its caller (SimOptions.rapier); import its types only.',
+            },
+            { name: '@dimforge/rapier3d', message: 'The sim gets Rapier from its caller; import types from -compat.' },
+        ],
+        patterns: [{
+            group: ['../*', '*/filament*', 'filament*'],
+            message: 'src/sim/ imports only src/sim/ (no game, DOM, Filament or audio code).',
+        }],
+    }],
+    'no-restricted-globals': ['error',
+        ...['window', 'document', 'navigator', 'location', 'localStorage', 'performance', 'Filament',
+            'requestAnimationFrame', 'setTimeout', 'setInterval', 'fetch', 'process', 'console']
+            .map((name) => ({ name, message: `src/sim/ must not use ${name} (sim time and sim.rng only).` })),
+    ],
+    'no-restricted-properties': ['error',
+        { object: 'Date', property: 'now', message: 'Use sim time (sim.steps × dt), not the wall clock.' },
+        ...SIM_BANNED_MATH.map((property) => ({
+            object: 'Math',
+            property,
+            message: property === 'random'
+                ? 'Use sim.rng (seeded), not Math.random.'
+                : `Math.${property} is not bit-exact across JS engines; use det-trig.ts or exact arithmetic.`,
+        })),
+    ],
+    'no-restricted-syntax': ['error', CAST_RAY_RULE, {
+        selector: 'NewExpression[callee.name="Date"]',
+        message: 'Use sim time (sim.steps × dt), not the wall clock.',
+    }],
+};
+
 module.exports = {
     root: true,
     env: {
@@ -73,6 +118,10 @@ module.exports = {
         {
             files: ['src/zones/**/*.js', 'src/zones/**/*.ts'],
             rules: { 'no-restricted-syntax': ['error', CAST_RAY_RULE, EULER_RULE] },
+        },
+        {
+            files: ['src/sim/**/*.ts'],
+            rules: SIM_RULES,
         },
         {
             // `declare global { var … }` is the only way to type globals.

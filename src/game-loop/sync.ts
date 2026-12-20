@@ -26,6 +26,8 @@ import type { Mat4, Quat, Vec3 } from '../types/geometry.ts';
 import type { InputSystemHost } from '../game/systems/input-system.ts';
 import type { DynamicObject, RgbColor } from '../types/world-objects.ts';
 import type { TransformSyncOwner } from './helpers.ts';
+import { localCommands, setLocalBoosts, simEventBuffer } from '../game/systems/live-sim.ts';
+import type { SimCommand } from '../sim/command.ts';
 
 const IDENTITY_QUAT = { x: 0, y: 0, z: 0, w: 1 }
 const TRANSFORM_POS_EPS_SQ = 0.000001
@@ -106,12 +108,12 @@ export type GameLoopSyncMethodsHost =
     & Pick<FrameState,
         | 'visualParticles' | 'temporaryPlatforms' | 'marbles' | 'dynamicObjects' | 'playerMarble'
         | 'cueInst' | 'holoDuration' | 'cameraMode' | 'charging' | 'chargePower'
-        | 'pitchAngle' | 'aimYaw' | 'currentFov' | '_cameraState' | 'activeFov'>
+        | 'pitchAngle' | 'aimYaw' | 'currentFov' | '_cameraState' | 'activeFov' | 'activeEffects'>
     & Pick<EngineContext,
         | 'world' | 'physicsWorld' | 'Filament' | 'engine' | 'renderer' | 'swapChain' | 'view'
         | 'effectPool' | 'cullingManager' | 'particleSystem' | 'lightingBudget' | 'lightingSystem'
         | 'volumetricLights'>
-    & Pick<FrameExtras, 'physicsSubsteps' | 'abilitySystem' | 'renderSpeedLines' | 'rankedRun'>
+    & Pick<FrameExtras, 'physicsSubsteps' | 'abilitySystem' | 'renderSpeedLines' | 'rankedRun' | 'sim' | 'simEvents' | 'playerCommands'>
     & Pick<PhysicsWorldHost, 'physicsClock'>
     & Pick<PhysicsBackendHost, 'physicsBackend'>
     & Pick<InputSystemHost, 'canvas' | 'isPaused'>
@@ -191,6 +193,9 @@ function setColor3IfChanged(
 }
 
 /** Record pre-step poses of the bodies `renderTransform` interpolates (main-thread backend). */
+/** Reused per-step command array (the local player's slot filled). */
+const LOCAL_COMMANDS: Array<SimCommand | undefined> = []
+
 function capturePrevPoses(
     backend: SyncPhysicsBackend | null | undefined,
     marbles: readonly { rigidBody: DynamicObject['rigidBody'] }[],
@@ -620,20 +625,37 @@ export class GameLoopSyncMethods {
             const physicsStart = performance.now()
             const steps = this.game.physicsSubsteps ?? 1
             const stepSec = this.game.physicsClock?.step ?? 1 / 60
+            // Every fixed step goes through a sim (src/sim/): a ranked run's, or
+            // the level's (`game.sim`), fed the player's command for that step.
+            // Their events are presented by checkGameLogic below.
+            const events = simEventBuffer(this.game)
+            const ranked = this.game.rankedRun?.active ? this.game.rankedRun : null
+            const sim = ranked ? null : this.game.sim ?? null
+            if (sim) {
+                // Power-ups aren't sim state yet: they scale the local player's movement / jump.
+                const fx = this.game.activeEffects
+                const now = Date.now()
+                setLocalBoosts(this.game, sim, fx.speed && now < fx.speed ? 2 : 1, fx.jump && now < fx.jump ? 2 : 1)
+            }
             if (workerMode) {
                 // The worker runs its own fixed-step clock and applies queued
-                // commands on its steps. Queue one registry tick (hover, …) per
-                // step this frame's clock decided on, so the simulated time they
-                // cover matches; physicsWorld.step() then just drains commands.
-                for (let i = 0; i < steps; i++) this.game.abilitySystem?.tickFixedStep(stepSec)
+                // commands on its steps. Queue one registry tick (hover, …) and
+                // one sim command per step this frame's clock decided on, so the
+                // simulated time they cover matches; physicsWorld.step() then
+                // just drains commands, and the rules run on the mirrored poses.
+                for (let i = 0; i < steps; i++) {
+                    this.game.abilitySystem?.tickFixedStep(stepSec)
+                    if (sim) sim.applyCommands(localCommands(this.game, sim, this.game.playerCommands.next(), LOCAL_COMMANDS), events)
+                }
                 this.game.physicsWorld.step()
-            } else if (this.game.rankedRun?.active) {
-                // Ranked run: every fixed step is RunSim's (the server replays
-                // exactly these); the game world is not stepped, and abilities
-                // are off (they aren't part of the recorded input).
+                sim?.completeExternalSteps(steps, events)
+            } else if (ranked) {
+                // Ranked run: every fixed step is the run sim's (the server
+                // replays exactly these); the game world is not stepped, and
+                // abilities are off (they aren't part of the recorded input).
                 for (let i = 0; i < steps; i++) {
                     if (i === steps - 1) capturePrevPoses(backend, this.game.marbles, this.game.dynamicObjects)
-                    this.game.rankedRun.step()
+                    ranked.step(events)
                 }
             } else {
                 // Fixed-step contract: run the steps the loop's clock decided on,
@@ -642,7 +664,8 @@ export class GameLoopSyncMethods {
                 for (let i = 0; i < steps; i++) {
                     this.game.abilitySystem?.tickFixedStep(stepSec)
                     if (i === steps - 1) capturePrevPoses(backend, this.game.marbles, this.game.dynamicObjects)
-                    this.game.physicsWorld.step()
+                    if (sim) sim.step(localCommands(this.game, sim, this.game.playerCommands.next(), LOCAL_COMMANDS), events)
+                    else this.game.physicsWorld.step()
                 }
             }
             if (workerMode) {
