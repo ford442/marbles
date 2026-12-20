@@ -248,18 +248,16 @@ A subset of the project uses React/TypeScript:
 
 ## Deployment & CI/CD
 
-### Local Deployment (`deploy.py`)
+### Deployment (`deploy.py`, `.github/workflows/deploy.yml`)
 ```bash
-# 1. Build first
-npm run build
-
-# 2. Deploy (requires paramiko: pip install paramiko)
-python deploy.py
+npx vite build                  # the committed WASM binaries are used as-is
+export DEPLOY_TOKEN=...         # never commit it
+python deploy.py                # zips dist/ and uploads it through the storage service
+node scripts/verify-deploy.mjs https://<site>/marbles/ "$(git rev-parse HEAD)"
 ```
 
-- Uses **Paramiko** to recursively SFTP upload the `dist/` directory.
-- Target server: `1ink.us:22` (user: `ford442`)
-- Remote path: `test.1ink.us/marbles`
+Pushes to `main` deploy automatically once "Marbles CI" is green (`deploy.yml`, `production`
+GitHub Environment). `scripts/deploy.py` is the legacy SFTP uploader (`SFTP_PASSWORD` from the environment).
 
 ### GitHub Actions
 **`.github/workflows/debug_build.yml`**:
@@ -270,7 +268,7 @@ python deploy.py
 
 ## Security Considerations
 
-- **`deploy.py` contains a hardcoded password.** If modifying this file, do not expose the credential in outputs. Consider refactoring to use environment variables or `getpass.getpass()` instead.
+- Deploy credentials come from the environment (`DEPLOY_TOKEN`, `SFTP_PASSWORD`). An earlier revision of `deploy.py` / `scripts/deploy.py` committed a deploy token and an SFTP password: they remain in git history, so they must be rotated.
 - The Python backend (`storage/`) has hardcoded CORS origins allowing `localhost` and `*.1ink.us` domains.
 
 ## Important Configuration

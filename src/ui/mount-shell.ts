@@ -28,4 +28,11 @@ export function mountShell(): void {
         return;
     }
     root.innerHTML = PARTIALS.join('\n');
+    // Scripts set through innerHTML never run: re-create them so the loading
+    // screen's updateLoadingProgress / updateLoadingBytes / hideLoadingScreen exist.
+    root.querySelectorAll('script').forEach((inert) => {
+        const live = document.createElement('script');
+        live.text = inert.text;
+        inert.replaceWith(live);
+    });
 }

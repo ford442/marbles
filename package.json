@@ -16,6 +16,9 @@
     "build:materials": "node scripts/build-materials.mjs",
     "check:materials": "node scripts/vendor-filament.mjs --check && node scripts/build-materials.mjs --check",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "check:precache": "node scripts/check-precache-budget.mjs",
+    "verify:deploy": "node scripts/verify-deploy.mjs",
+    "test:e2e:pwa": "node tests/e2e/pwa-offline.mjs",
     "test:levels": "node --experimental-strip-types --no-warnings tests/levels/test_manifest_levels.js && node --experimental-strip-types --no-warnings tests/levels/test_dev_levels.js",
     "test:wasm:parity": "node tests/test_wasm_bridge_wasm.js && node tests/test_wasm_parity_ulp.js && node --experimental-strip-types --no-warnings tests/test_mesh_tools_parity.js",
     "bench:levels": "node scripts/bench-levels.mjs",
@@ -57,11 +60,19 @@
     "rollup-plugin-visualizer": "^7.1.1",
     "typescript": "^6.0.2",
     "vite": "^7.3.1",
-    "vite-plugin-wasm": "3.6.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vite-plugin-wasm": "3.6.0",
+    "workbox-build": "^7.4.1"
   },
   "dependencies": {
     "@dimforge/rapier3d": "0.21.0",
     "@dimforge/rapier3d-compat": "0.21.0",
+    "workbox-cacheable-response": "^7.4.1",
+    "workbox-core": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-strategies": "^7.4.1",
+    "workbox-window": "^7.4.1",
     "ws": "^8.23.1"
   }
 }

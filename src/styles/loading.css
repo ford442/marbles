@@ -125,3 +125,12 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
+
+/* Real downloaded / expected bytes of the boot files (see boot-progress.inline.js) */
+.loading-bytes {
+    font-size: 0.75rem;
+    color: #888;
+    margin-top: 4px;
+    min-height: 1em;
+    font-variant-numeric: tabular-nums;
+}

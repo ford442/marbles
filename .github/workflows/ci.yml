@@ -168,6 +168,9 @@ jobs:
       - name: Bundle size budget (main chunk, no zone/dev-level/editor code)
         run: npm run check:bundle
 
+      - name: Precache budget (first-visit service-worker download, level packs, editor excluded)
+        run: npm run check:precache
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         if: success()
@@ -199,6 +202,9 @@ jobs:
             preview: false
           - name: Production workers
             command: node tests/e2e/rapier-worker-production.mjs
+            preview: true
+          - name: PWA offline and updates
+            command: node tests/e2e/pwa-offline.mjs
             preview: true
           - name: Ranked browser and verifier
             command: node --experimental-strip-types --no-warnings tests/e2e/ranked-run.mjs tutorial

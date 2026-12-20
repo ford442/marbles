@@ -12,6 +12,7 @@
             <button class="settings-tab" data-tab="controls">🎮 Controls</button>
             <button class="settings-tab" data-tab="accessibility">♿ Accessibility</button>
             <button class="settings-tab" data-tab="cloud">☁️ Cloud</button>
+            <button class="settings-tab" data-tab="offline">📥 Offline</button>
         </div>
         
         <div class="settings-content">
@@ -282,6 +283,23 @@
                     <p class="setting-description">Camera shake effect intensity (0% to disable)</p>
                     <input type="range" id="setting-shake" class="settings-slider" min="0" max="150" value="100">
                 </div>
+            </div>
+
+            <!-- Offline Tab -->
+            <div class="settings-section" id="tab-offline">
+                <div class="setting-item">
+                    <div class="setting-label">
+                        <span>Version</span>
+                        <button id="offline-check-update" class="settings-select">Check for updates</button>
+                    </div>
+                    <p class="setting-description" id="offline-version">This build: …</p>
+                    <p class="setting-description" id="offline-update-status"></p>
+                </div>
+                <p class="setting-description">
+                    The game itself is stored on first visit. Download a chapter to play its levels
+                    offline; levels you have already played are kept automatically.
+                </p>
+                <div id="offline-packs"></div>
             </div>
 
             <!-- Cloud Tab -->

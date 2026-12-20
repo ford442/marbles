@@ -22,6 +22,8 @@ Requirements:
 
 import io
 import os
+import re
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -35,11 +37,12 @@ import requests
 PROJECT_NAME: str = 'marbles'
 BUILD_DIR: str = 'dist'
 CONTABO_BASE_URL: str = "https://storage.noahcohn.com"
-DEPLOY_FOLDER: str = ""  # override remote target folder; empty = use PROJECT_NAME
+DEPLOY_FOLDER: str = os.environ.get("DEPLOY_FOLDER", "")  # override remote target folder; empty = use PROJECT_NAME
+DEPLOY_TARGET: str = os.environ.get("DEPLOY_TARGET", "test")  # target site: "test" or the production site name
 
-# Optional deploy token (recommended for security).
-# Set via environment: export DEPLOY_TOKEN="your_long_token_from_vps_env"
-DEPLOY_TOKEN: Optional[str] = "6de44dca5425348f2e2ef9456fc820bfe56a5ace68bddeb6da4a1c2a9d9cadc0"
+# Deploy token: never commit it. Locally `export DEPLOY_TOKEN=...`; in CI it is the
+# `DEPLOY_TOKEN` secret of the GitHub Environment used by .github/workflows/deploy.yml.
+DEPLOY_TOKEN: Optional[str] = os.environ.get("DEPLOY_TOKEN")
 # ============================================================
 
 
@@ -67,6 +70,14 @@ def fetch_remote_sizes(target_folder, target_site="test"):
     return {}
 
 
+HASHED_RE = re.compile(r"^assets/.+[.-][A-Za-z0-9_-]{8}\.[a-z0-9]+$")
+
+
+def is_content_hashed(rel_path: str) -> bool:
+    """True for files whose name carries a content hash (assets/**, see scripts/pwa)."""
+    return bool(HASHED_RE.match(rel_path))
+
+
 def build_zip(build_path: Path, skip_sizes=None) -> bytes:
     """Zip the contents of build_path into an in-memory archive."""
     buf = io.BytesIO()
@@ -81,7 +92,9 @@ def build_zip(build_path: Path, skip_sizes=None) -> bytes:
                 continue
             rel_s = str(rel).replace("\\", "/")
             local_size = file.stat().st_size
-            if (skip_sizes or {}).get(rel_s) == local_size:
+            # Only a content-hashed name proves equal size means equal content:
+            # index.html, sw.js, version.json, packs.json always ship.
+            if is_content_hashed(rel_s) and (skip_sizes or {}).get(rel_s) == local_size:
                 print(f"  = {rel} ({local_size} bytes, unchanged)")
                 continue
             zf.write(file, rel_s)

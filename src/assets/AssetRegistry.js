@@ -5,6 +5,7 @@
 
 import { mapToRuntimeLevel, structuralErrors } from '../levels/map-normalize.js';
 import { marbleDefToGameInfo } from '../marbles/catalog-format.js';
+import { hashedAssetPath } from './asset-hash.ts';
 
 /** @typedef {import('../types/map.ts').MapDefinition} MapDefinition */
 /** @typedef {import('../types/map.ts').RuntimeLevel} RuntimeLevel */
@@ -49,7 +50,7 @@ export function resolveAssetUrl(filePath) {
   const normalizedBase = base ? (base.endsWith('/') ? base : `${base}/`) : '';
   if (normalizedBase && filePath.startsWith(normalizedBase)) return filePath;
   const clean = filePath.replace(/^\.?\/?(assets\/)?/, '');
-  return `${normalizedBase}assets/${clean}`;
+  return `${normalizedBase}assets/${hashedAssetPath(clean)}`;
 }
 
 export class AssetRegistry {

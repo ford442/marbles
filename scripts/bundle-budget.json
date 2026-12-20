@@ -1,6 +1,6 @@
 {
-  "description": "Uncompressed production asset budgets in decimal KB. Browser Rapier glue is split into main and worker chunks, with one shared external WASM asset; Node keeps rapier3d-compat. Worker entry points dynamically load their simulations so messages are not lost while WASM initializes. Rules require their expected file counts.",
-  "mainChunkMaxKB": 660,
+  "description": "Uncompressed production asset budgets in decimal KB. Browser Rapier glue is split into main and worker chunks, with one shared external WASM asset; Node keeps rapier3d-compat. Worker entry points dynamically load their simulations so messages are not lost while WASM initializes. Rules require their expected file counts. The entry budget rose 660 → 672 KB for the PWA tiering: the content-hash table of runtime assets (~7 KB, src/assets/asset-hash.ts) plus the update prompt; workbox-window and the Offline settings panel are lazy chunks.",
+  "mainChunkMaxKB": 672,
   "chunkBudgetsKB": [
     {
       "pattern": "^assets/rapier-browser-[^/]+\\.js$",

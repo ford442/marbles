@@ -55,24 +55,75 @@ Cross-Origin-Embedder-Policy: require-corp
 
 Vite dev/preview already set these in `vite.config.js`.
 
-### Service worker (`public/sw.js`)
+### Service worker (`sw/sw.js`, built by `vite-plugin-pwa`)
 
-- **Precache on install:** reads `dist/precache-manifest.json` (generated at build time by `vite.config.js` — see below) and caches every WASM binary, `.glb`/`.filmat`/`.mat`/`.ktx` asset, level/marble/sound JSON definition, and the built JS/CSS bundle. Falls back to just the HTML shell + manifest + icon if the manifest can't be fetched (e.g. `npm run dev`, where nothing is built yet).
-- **Cache-first, background-refreshed:** WASM binaries, GLB/material/skybox assets, and the JS/CSS bundle (`ASSET_CACHE_RE` in `sw.js`) — instant repeat loads, with a silent background re-fetch to pick up updates.
-- **Network-first with cache fallback:** calls to the cloud backend (`/v1/marbles/...`, i.e. `VITE_MARBLES_API_URL`) — fresh data when online, last-known-good when offline.
-- **Stale-while-revalidate:** everything else same-origin (HTML, manifest, icon).
+The worker uses Workbox `injectManifest`; `vite.config.js` wires it and
+`scripts/pwa/vite-plugin-marbles-pwa.mjs` decides what goes where. Registration
+and the update prompt are in `src/pwa/` (`register-sw.ts`, `update-prompt.ts`).
+There is no service worker in `npm run dev`.
 
-Register via `src/pwa/register-sw.js` on load.
+#### Tiers
 
-#### Asset pre-cache manifest
+| Tier | What | How it is cached |
+|---|---|---|
+| **Shell** | `index.html`, entry chunk and its static imports, Filament, Rapier (glue + wasm, workers), `marble_physics`, `baked_color.filmat`, the asset manifest, marble/sound definitions, `packs.json` | Precached on install (Workbox, revisioned). ~9.5 MB / ~127 files |
+| **Level packs** | One per campaign chapter: its maps, environments, track models; plus the shared lazily loaded game chunks ("common") | Cached the first time a level uses them, or all at once from **Settings → Offline → Download** (`src/pwa/offline-packs.ts`) |
+| **Editor** | Editor chunks and autopilot worker, `mesh_tools`, schemas | Never precached; cached after first use |
 
-`vite.config.js`'s `copyAssetsPlugin` writes `dist/precache-manifest.json` after
-each production build: every file under `dist/` whose extension is one the SW
-needs for offline play (`.wasm .glb .gltf .filmat .filament .mat .ktx .ktx2
-.js .css .json`), plus `index.html`, `manifest.webmanifest`, and `icon.svg`.
-The SW fetches this list on install and caches it in one pass, so a single
-online visit is enough to play every shipped level offline (~14 MB total as
-of the 24-map manifest).
+Tiers come from `scripts/pwa/tiers.mjs` (pure, tested by `tests/test_pwa_tiers.js`).
+The build writes `dist/packs.json` (pack contents, and `all`: every URL the build
+serves), `dist/precache-report.json` (exactly what Workbox precaches) and
+`dist/precache-tiers.json`. `AssetRegistry` still reads every map JSON at boot
+(~0.8 MB), so a map is runtime-cached as soon as the menu loads; a pack adds the
+heavy files (environments, tracks, chunks).
+
+#### Caching rules
+
+- **Hashed files are immutable.** Everything under `assets/` has a content hash in its name:
+  Vite's chunks, and every runtime asset (`maps/x.json` → `assets/maps/x.1a2b3c4d.json`;
+  `computeAssetHashes`). `src/assets/asset-hash.ts` maps logical → hashed paths from the
+  `__ASSET_HASHES__` table compiled into the entry; dev and Node use plain names. Cache-first, no
+  background refetch. Use `resolveAssetUrl` / `resolveAssetModelPath` for new fetches of `assets/` files.
+- **Updates need no version bump.** Workbox removes precache entries that left the manifest;
+  on activate the worker also drops runtime-cached assets that `packs.json` `all` no longer lists,
+  and the old `marbles3d-v*` caches. A new build installs in the background and the player gets an
+  "update available" toast (or Settings → Offline → *Restart to update*).
+- **Network-first, cache fallback:** cloud backend reads (`/v1/marbles/...`).
+- `index.html` navigations are served from the precache for any URL in scope.
+- Background Sync and periodic leaderboard refresh are unchanged (below).
+
+#### Budgets
+
+`npm run build && npm run check:precache` (CI, next to the bundle budget) checks
+`scripts/precache-budget.json`: total/JS/file count of the precache, per-pack and
+shared-chunk size, nothing level- or editor-specific in the shell. Measured before
+tiering on `5b340f9`: 298 files, 24.8 MB (14.5 MB JS).
+
+#### Version and deploy
+
+The build writes `dist/version.json` (`MARBLES_COMMIT` → `GITHUB_SHA` → `git rev-parse HEAD`) and
+compiles the commit into the app (`__BUILD_COMMIT__`); Settings → Offline shows the running and the
+live commit. `.github/workflows/deploy.yml` deploys `main` after CI is green, from the `production`
+GitHub Environment (secret `DEPLOY_TOKEN`, variables `DEPLOY_URL`, optional `DEPLOY_TARGET`), then runs
+`scripts/verify-deploy.mjs`: live commit matches, and COOP/COEP are present on the HTML, service worker,
+physics worker script and wasm. The host must send the headers: `public/_headers` (Netlify/Cloudflare)
+and `public/.htaccess` (Apache) are shipped; for nginx:
+
+```nginx
+add_header Cross-Origin-Opener-Policy same-origin always;
+add_header Cross-Origin-Embedder-Policy require-corp always;
+location /assets/ { add_header Cache-Control "public, max-age=31536000, immutable"; add_header Cross-Origin-Opener-Policy same-origin always; add_header Cross-Origin-Embedder-Policy require-corp always; }
+location ~ ^/(index\.html|sw\.js|packs\.json)$ { add_header Cache-Control no-cache; add_header Cross-Origin-Opener-Policy same-origin always; add_header Cross-Origin-Embedder-Policy require-corp always; }
+```
+
+(`add_header` in a `location` replaces the server-level ones, hence the repetition.)
+
+#### Loading bar
+
+`<head>` carries `window.__BOOT__` (the boot files and their sizes) and a tiny tracker
+(`scripts/pwa/boot-progress.inline.js`) that tees the body of each matching `fetch()` and counts
+bytes as they stream in; the loading screen shows `loaded / total MB`. `index.html` also preloads
+`filament.wasm` and the asset manifest.
 
 #### Background Sync (cloud queue)
 
@@ -114,7 +165,7 @@ reappear that session. No-ops on browsers without the event (Firefox, Safari).
 #### Periodic Background Sync (leaderboard refresh)
 
 Where supported and permitted (`periodic-background-sync` permission —
-currently installed PWAs on Chrome/Android only), `src/pwa/register-sw.js`
+currently installed PWAs on Chrome/Android only), `src/pwa/register-sw.ts`
 registers a `leaderboard-refresh` tag with a ~24h minimum interval. The SW's
 `periodicsync` handler re-fetches any leaderboard responses already sitting
 in its API cache so scores are reasonably fresh even if the app hasn't been
@@ -155,12 +206,13 @@ discover new ones on its own.
 |------|---------|
 | `src/input/touch-controls.js` | Joystick, buttons, camera, pinch |
 | `src/platform/mobile-presets.js` | First-run mobile graphics |
-| `src/pwa/register-sw.js` | SW registration + periodic sync registration + SW→page flush relay |
+| `src/pwa/register-sw.ts` | SW registration + periodic sync registration + SW→page flush relay |
 | `src/pwa/install-prompt.js` | `beforeinstallprompt` capture + menu banner |
 | `src/pwa/pwa-state.js` | "Has played a level" / "last played level" flags |
 | `src/pwa/shortcuts.js` | Resolves the manifest's Quick Play shortcut |
 | `src/pwa/share-target.js` | Imports a shared workshop level URL into Community Levels |
 | `public/manifest.webmanifest` | PWA manifest (icons, screenshots, shortcuts, share target) |
 | `public/screenshots/` | App-store screenshots referenced by the manifest |
-| `public/sw.js` | Service worker (precache, cache strategies, background/periodic sync) |
-| `vite.config.js` | Generates `dist/precache-manifest.json` at build time |
+| `sw/sw.js` | Service worker (Workbox precache, cache strategies, background/periodic sync) |
+| `scripts/pwa/` | Tier classification, asset hashing, `packs.json` / `version.json`, boot-progress tracker |
+| `src/pwa/offline-packs.ts`, `offline-panel.ts`, `update-prompt.ts` | Chapter downloads, Settings → Offline, update toast |
