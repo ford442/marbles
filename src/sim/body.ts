@@ -1,4 +1,8 @@
-import type { Vec3 } from '../../types/geometry.ts';
+/**
+ * Mass-independent impulses. Marble masses span ~0.05 to ~140 000, so the sim
+ * and the abilities express tuning as Δv and convert it here.
+ */
+import type { Vec3 } from './types.ts';
 
 /** A Rapier `RigidBody` or worker proxy that can take impulses. */
 export interface ImpulseBody {
@@ -6,11 +10,7 @@ export interface ImpulseBody {
     applyImpulse(impulse: Vec3, wake: boolean): void;
 }
 
-/**
- * Change a body's velocity by `dv` (m/s) regardless of its mass. Marble masses
- * span ~0.05 to ~140 000, so ability tuning is expressed as Δv and converted
- * here rather than as raw impulses.
- */
+/** Change a body's velocity by `dv` (m/s) regardless of its mass. */
 export function applyVelocityChange(rb: ImpulseBody, dv: Vec3, wake = true): void {
     const mass = rb.mass();
     if (!(mass > 0)) return;

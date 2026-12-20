@@ -66,8 +66,9 @@ export class HostSim {
         const g = this.game;
         if (!g.levelStartTime || !g.networkMarbles?.size) return;
 
-        // Same contract as local held-key movement (`frame-input.ts`): 0.5 per
-        // simulated 1/60 s, so a frame that runs no fixed step adds nothing.
+        // The sim's held-key movement (src/sim/movement.ts), scaled by the
+        // simulated 1/60 s steps this frame covers, so a frame that runs no
+        // fixed step adds nothing.
         const scale = (g.simDt ?? 1 / 60) * 60;
         if (scale > 0) this._applyRemoteInputs(scale);
 

@@ -6,7 +6,8 @@ import { audio } from '../audio/audio-engine.ts';
 import { loadLevelBehaviors } from '../game/level-behaviors/index.js';
 import { activatePhysicsBackendForLevel } from '../game/systems/physics-backend.ts';
 import { requireElement } from '../ui/dom.ts';
-import { isRankedRequested, raceGhostCount } from '../game/ranked/ranked-mode.ts';
+import { RANKED_ABILITY_MASK, isRankedRequested, raceGhostCount } from '../game/ranked/ranked-mode.ts';
+import { createLiveSim } from '../game/systems/live-sim.ts';
 
 /** @typedef {import('../types/engine-context.ts').EngineContext} EngineContext */
 /** @typedef {import('../types/frame-host.ts').FrameState} FrameState */
@@ -36,7 +37,8 @@ import { isRankedRequested, raceGhostCount } from '../game/ranked/ranked-mode.ts
  *         | 'levelComplete' | 'levelStartTime' | 'cameraMode' | 'camAngle' | 'camHeight' | 'camRadius'
  *         | 'staticEntities' | 'marbles' | 'ghostEntity' | 'ghostMaterialInstance' | 'ghostLightEntity'
  *         | 'levelNameEl' | 'scoreEl' | 'comboEl' | 'combobarContainerEl' | 'combobarEl' | 'timerEl'>
- *     & Pick<FrameExtras, 'abilitySystem' | 'ghostReplay' | 'collectiblesCollected' | 'rankedRun'>
+ *     & Pick<FrameExtras, 'abilitySystem' | 'ghostReplay' | 'collectiblesCollected' | 'rankedRun' | 'sim' | 'playerCommands'>
+ *     & Parameters<typeof createLiveSim>[0]
  *     & Pick<InputSystemHost, 'isPaused'>
  *     & { levelLoader: Pick<LevelLoader, 'getLevel' | 'physicsWorld' | 'marbleRegistry'> }
  *     & { showTrickMessage?(text: string, color: string): void }
@@ -101,7 +103,8 @@ export class InitLevelLoader {
         if (this.game.levelNameEl) this.game.levelNameEl.textContent = level.name
         this.game.goalDefinitions = level.goals
         this.game.checkpointDefinitions = level.checkpoints || []
-        this.game.abilitySystem?.applyLevelMask(ranked ? { enabled: [] } : level.abilities)
+        // Ranked: only the ground jump, which is a sim command (RANKED_ABILITY_MASK).
+        this.game.abilitySystem?.applyLevelMask(ranked ? RANKED_ABILITY_MASK : level.abilities)
         this.game.score = 0
         if (this.game.scoreEl) this.game.scoreEl.textContent = 'Score: 0'
         this.game.combo = 1
@@ -159,6 +162,10 @@ export class InitLevelLoader {
         if (this.game.physicsBackend?.isWorkerMode?.()) {
             await this.game.physicsBackend.commitWorldBuild()
         }
+        // Every marble of the level is a player of the level's sim; the frame
+        // loop steps it with the local player's commands (game/systems/live-sim.ts).
+        this.game.playerCommands.reset()
+        this.game.sim = createLiveSim(this.game, level)
         if (ranked) {
             const { startRankedRun } = await import('../game/ranked/ranked-run.ts')
             this.game.rankedRun = await startRankedRun(

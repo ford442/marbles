@@ -1,7 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { audio } from '../audio/audio-engine.ts';
 import { getMarblePhysics, FORCE_BATCH_THRESHOLD, PhysicsBatchBuffers } from '../wasm-bridge.js';
-import { moveImpulsePerStep } from '../game/movement-model.js';
 import type { MarbleRegistry } from '../game/systems/marble-registry.js';
 import type { InitLevelMenu } from '../init/level-menu.ts';
 import type { Vec3 } from '../types/geometry.ts';
@@ -10,9 +9,9 @@ import type { FrameExtras, FrameState } from '../types/frame-host.ts';
 /** What `tickFrameInput` (keyboard camera / movement, charge meters, magnet, HUD bars) uses on the game. */
 export type GameLoopFrameInputHost =
     & Pick<FrameState,
-        | 'keys' | 'currentLevel' | 'movementModel' | 'cameraMode' | 'aimYaw' | 'pitchAngle'
+        | 'keys' | 'currentLevel' | 'cameraMode' | 'aimYaw' | 'pitchAngle'
         | 'camAngle' | 'targetCamAngle' | 'camRadius' | 'targetCamRadius' | 'camHeight' | 'targetCamHeight'
-        | 'activeEffects' | 'playerMarble' | 'marbles' | 'dynamicObjects'
+        | 'playerMarble' | 'marbles' | 'dynamicObjects'
         | 'lastDashTime' | 'dashCooldown' | 'isChargingDash' | 'dashCharge' | 'maxDashCharge'
         | 'isChargingAirDash' | 'airDashChargeTime' | 'lastAirDashTime' | 'airDashCooldown'
         | 'isChargingJump' | 'jumpCharge'
@@ -36,6 +35,9 @@ export class GameLoopFrameInput {
                 // Per-frame rates below are tuned per 1/60 s: `meter` scales
                 // charge/energy meters by wall time, `step` scales continuous
                 // impulses by the simulated time this frame's physics covers.
+                // Held-key movement and the ground-jump charge are not here:
+                // they are sim commands, sampled per fixed step
+                // (game/input/player-commands.ts, stepped in sync.ts).
                 const meter = frameDeltaSec * 60
                 const step = (this.game.simDt ?? 1 / 60) * 60
 
@@ -77,33 +79,7 @@ export class GameLoopFrameInput {
                     this.game.camAngle += (this.game.targetCamAngle - this.game.camAngle) * 0.1
                     this.game.camRadius += (this.game.targetCamRadius - this.game.camRadius) * 0.1
                     this.game.camHeight += (this.game.targetCamHeight - this.game.camHeight) * 0.1
-                } else if (this.game.cameraMode === 'follow' || this.game.cameraMode === 'action' || this.game.cameraMode === 'fpv' || this.game.cameraMode === 'topdown' || this.game.cameraMode === 'cinematic' || this.game.cameraMode === 'side-scroller' || this.game.cameraMode === 'drone') {
-                    if (this.game.playerMarble) {
-                        const rigidBody = this.game.playerMarble.rigidBody
-                        const movementModel = this.game.movementModel ?? undefined
-                        let impulseStrength = moveImpulsePerStep(movementModel, movementModel === 2 ? rigidBody.mass() : NaN) * step
-                        if (this.game.activeEffects.speed && Date.now() < this.game.activeEffects.speed) {
-                            impulseStrength *= 2.0
-                        }
-        
-                        let forwardX = Math.sin(this.game.aimYaw)
-                        let forwardZ = Math.cos(this.game.aimYaw)
-                        let rightX = Math.sin(this.game.aimYaw - Math.PI / 2)
-                        let rightZ = Math.cos(this.game.aimYaw - Math.PI / 2)
-        
-                        if (this.game.cameraMode === 'side-scroller') {
-                            // Lock movement to the Z axis for left/right and X axis for up/down in side-scroller view
-                            forwardX = -1; forwardZ = 0;
-                            rightX = 0; rightZ = -1;
-                        }
-        
-                        if (this.game.keys['ArrowUp'] || this.game.keys['KeyW']) rigidBody.applyImpulse({ x: forwardX * impulseStrength, y: 0, z: forwardZ * impulseStrength }, true)
-                        if (this.game.keys['ArrowDown'] || this.game.keys['KeyS']) rigidBody.applyImpulse({ x: -forwardX * impulseStrength, y: 0, z: -forwardZ * impulseStrength }, true)
-                        if (this.game.keys['ArrowLeft'] || this.game.keys['KeyA']) rigidBody.applyImpulse({ x: rightX * impulseStrength, y: 0, z: rightZ * impulseStrength }, true)
-                        if (this.game.keys['ArrowRight'] || this.game.keys['KeyD']) rigidBody.applyImpulse({ x: -rightX * impulseStrength, y: 0, z: -rightZ * impulseStrength }, true)
-                    }
                 }
-        
 
                 // Charge abilities (air dash, dash, stomp): edge-detected from the
                 // held keys by their registry entries (src/abilities/registry.js).
@@ -178,9 +154,8 @@ export class GameLoopFrameInput {
                     }
                 }
 
-                if (this.game.isChargingJump) {
-                    this.game.jumpCharge = Math.min(1.0, this.game.jumpCharge + 0.03 * meter)
-                    if (this.game.jumpBarEl) this.game.jumpBarEl.style.width = `${this.game.jumpCharge * 100}%`
+                if (this.game.isChargingJump && this.game.jumpBarEl) {
+                    this.game.jumpBarEl.style.width = `${this.game.jumpCharge * 100}%`
                 }
 
                 if (shouldUpdateHUD && this.game.groundslambarEl) {

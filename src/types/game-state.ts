@@ -62,8 +62,8 @@ export interface MarbleObject extends TransformSyncOwner {
     color: number[];
     originalColor: number[];
     initialPos: { x: number; y: number; z: number };
+    /** Where the sim respawns this marble: its last checkpoint, else `initialPos` (src/sim/sim.ts). */
     respawnPos: { x: number; y: number; z: number };
-    scoredGoals: Set<unknown>;
     rigidBody: RAPIER.RigidBody;
     collider?: RAPIER.Collider | null;
     baseGravityScale: number;

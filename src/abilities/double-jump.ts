@@ -1,8 +1,8 @@
 import { audio } from '../audio/audio-engine.ts';
-import { applyVelocityChange } from '../game/systems/body-impulse.ts';
+import { applyVelocityChange } from '../sim/body.ts';
 import type { AbilityHost } from '../game/systems/ability-system.ts';
 import type { FrameExtras, FrameState } from '../types/frame-host.ts';
-import { DOUBLE_JUMP_DV } from './movement-tuning.js';
+import { DOUBLE_JUMP_DV } from '../sim/tuning.ts';
 
 /** Game members `AbilityDoubleJump` uses. */
 export type AbilityDoubleJumpHost =

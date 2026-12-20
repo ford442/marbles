@@ -24,6 +24,7 @@
 | Level lifecycle | `src/game/systems/level-loader.ts` | `src/init/level-loader.js`, `src/init/cleanup.js` runtime slices | Injected physics, marble, asset, and catalog dependencies |
 | Levels catalog | `assets/manifest.json` + `src/levels/catalog.js` | `src/levels.ts` (dev only) | JSON production path — see [level-pipeline.md](./level-pipeline.md); chapters — [campaign.md](./campaign.md) |
 | Map editor | `src/editor/` | — | `?editor=1` — see [map-editor.md](./map-editor.md) |
+| Simulation | `src/sim/` | `game/systems/live-sim.ts` (live game), `game/ranked/run-world.ts` (ranked, verifier), `game/headless/sim-environment.ts` | One deterministic implementation of movement, jump, spawn, respawn, checkpoints and goals; no DOM — see [sim.md](./sim.md) |
 | Ranked runs / ghosts | `src/game/ranked/` + `server/verify-run.ts` | `RankedRun` (lazy chunk) driven by `sync.ts` | Server-verified runs, ghost racing — see [ghost-racing.md](./ghost-racing.md) |
 | Workshop / cloud API | `backend/storage/` + `src/game/network/ranked-api.ts` | — | Publish, moderation, leaderboards, seasons — see [workshop-platform.md](./workshop-platform.md), [library-evaluation.md](./library-evaluation.md) |
 
@@ -33,7 +34,7 @@
 |------|----------------|
 | `loop.ts` | `loop()` — rAF driver |
 | `logic.js` (`@ts-check`) | `updateGameState()` — pre-physics ability/state tick |
-| `frame-input.ts` | Shortcuts, movement impulses, magnet |
+| `frame-input.ts` | Shortcuts, orbit camera, charge meters, magnet (movement is a sim command) |
 | `camera.ts` | Camera matrices, DoF |
 | `dynamics-tick.js` (`@ts-check`) | Kinematic platforms, collectibles |
 | `hud-tick.js` (`@ts-check`) | Legacy cooldown implementation invoked only by `HudController` |

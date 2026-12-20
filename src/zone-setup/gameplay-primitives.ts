@@ -15,7 +15,7 @@ import {
 } from './primitives.ts';
 import type { BoostPadZone, MagnetZone, RailZone, TeleporterZone } from '../types/generated/map-schema.ts';
 import { quatFromYawPitchRoll, quatRotateVec3, type Quat, type Vec3 } from '../math.ts';
-import { applyVelocityChange } from '../game/systems/body-impulse.ts';
+import { applyVelocityChange } from '../sim/body.ts';
 import { getSimKernels, type SimKernels } from '../wasm-bridge.js';
 
 // Defaults (documented in assets/schemas/map-schema.json).

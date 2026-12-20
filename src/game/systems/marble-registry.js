@@ -15,8 +15,8 @@ import {
     getSelectedMarbleId,
     resolveSpawnRoster,
     selectMarble,
-    SPAWN_SLOTS,
 } from '../../marbles/selection.js';
+import { createMarbleBody, marbleBodySpec, spawnPosition } from '../../sim/spawn.ts';
 import { mountMarblePicker } from '../../marbles/marble-picker.js';
 
 /** @typedef {import('../../types/frame-host.ts').FrameState} FrameState */
@@ -42,7 +42,7 @@ import { mountMarblePicker } from '../../marbles/marble-picker.js';
  *     | 'hasDoubleJumped' | 'jumpCount' | 'isChargingJump' | 'jumpCharge' | 'isChargingStomp' | 'isStomping'
  *     | 'isChargingDash' | 'dashCharge' | 'isChargingAirDash' | 'isGrappling' | 'grappleTargetBody'
  *     | 'portalA' | 'portalB' | 'activeMissiles' | 'activeBombs' | 'activeBlackHoles'>
- *   & Pick<import('../../types/frame-host.ts').FrameExtras, 'ghostReplay' | 'showTrickMessage' | 'rankedRun'>
+ *   & Pick<import('../../types/frame-host.ts').FrameExtras, 'ghostReplay' | 'showTrickMessage' | 'playerCommands' | 'sim'>
  *   & Pick<import('../../types/settings.ts').SettingsContext, 'settings'>
  *   & Pick<import('./physics-world.ts').PhysicsWorldHost, 'physicsBackend'>
  *   & Pick<import('../../marble-lod.js').MarbleLodMeshHost, 'marbleLodMeshes'>
@@ -144,16 +144,10 @@ export class MarbleRegistry {
         roster.forEach((info, slotIndex) => {
             const radius = info.radius || 0.5;
             const scale = radius / 0.5;
-            // The roster is at most 1 + MAX_RIVALS = SPAWN_SLOTS.length, and slot 0 always exists.
-            const slot = /** @type {{ x: number, y: number, z: number }} */ (SPAWN_SLOTS[slotIndex] ?? SPAWN_SLOTS[0]);
-            const pos = {
-                x: baseSpawn.x + slot.x,
-                // Larger marbles start higher so they don't spawn inside the floor.
-                y: baseSpawn.y + slot.y + Math.max(0, radius - 0.5),
-                z: baseSpawn.z + slot.z,
-            };
+            // Slot `slotIndex` of SPAWN_SLOTS (the roster is at most 1 + MAX_RIVALS of them).
+            const pos = spawnPosition(baseSpawn, slotIndex, radius);
 
-            const { rigidBody, collider } = this._createMarbleBody(pos, info, radius);
+            const { rigidBody, collider } = this._createMarbleBody(marbleBodySpec(info, pos));
 
             const entity = g.Filament.EntityManager.get().create();
 
@@ -205,7 +199,6 @@ export class MarbleRegistry {
                 originalColor: [...info.color],
                 initialPos: pos,
                 respawnPos: { ...pos },
-                scoredGoals: new Set(),
                 rainbow: info.rainbow,
                 baseGravityScale: info.gravityScale !== undefined ? info.gravityScale : 1.0,
                 originalGravityScale: info.gravityScale !== undefined ? info.gravityScale : 1.0,
@@ -279,7 +272,7 @@ export class MarbleRegistry {
                 z: baseSpawn.z + (Math.floor(inLayer / side) - (side - 1) / 2) * spacing,
             };
             const ballast = { ...info, radius };
-            const { rigidBody, collider } = this._createMarbleBody(pos, ballast, radius, { ccd: false, canSleep: true });
+            const { rigidBody, collider } = this._createMarbleBody(marbleBodySpec(ballast, pos, { ccd: false, canSleep: true }));
             const entity = g.Filament.EntityManager.get().create();
             const presetName = info.materialType || 'polishedMarble';
             const { instance: matInstance, preset } = createMarbleMaterialInstance(
@@ -316,7 +309,6 @@ export class MarbleRegistry {
                 originalColor: [...info.color],
                 initialPos: pos,
                 respawnPos: { ...pos },
-                scoredGoals: new Set(),
                 baseGravityScale: info.gravityScale !== undefined ? info.gravityScale : 1.0,
                 originalGravityScale: info.gravityScale !== undefined ? info.gravityScale : 1.0,
                 materialPreset: { ...(preset || {}) },
@@ -335,61 +327,36 @@ export class MarbleRegistry {
     }
 
     /**
-     * Dynamic ball body (+ collider on the main thread) for one marble.
-     * @param {{ x: number, y: number, z: number }} pos
-     * @param {MarbleInfo} info
-     * @param {number} radius
-     * @param {{ ccd?: boolean, canSleep?: boolean }} [flags] Stress ballast turns CCD off and allows sleep.
+     * Dynamic ball body (+ collider on the main thread) for one marble, from
+     * the sim's spec (src/sim/spawn.ts) so it is the same body ranked runs and
+     * the verifier spawn. The worker backend gets the spec as a descriptor.
+     * @param {import('../../sim/spawn.ts').MarbleBodySpec} spec
      * @returns {{ rigidBody: MarbleObject['rigidBody'], collider: NonNullable<MarbleObject['collider']> | null }}
      */
-    _createMarbleBody(pos, info, radius, flags = {}) {
+    _createMarbleBody(spec) {
         const g = this.game;
-        const ccd = flags.ccd ?? true;
-        const canSleep = flags.canSleep ?? false;
-        // CCD: boosted marbles move far enough per step to tunnel thin walls.
-        const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
-            .setTranslation(pos.x, pos.y, pos.z)
-            .setCanSleep(canSleep)
-            .setCcdEnabled(ccd);
-
-        if (info.gravityScale !== undefined) bodyDesc.setGravityScale(info.gravityScale);
-        if (info.linearDamping !== undefined) bodyDesc.setLinearDamping(info.linearDamping);
-        if (info.angularDamping !== undefined) bodyDesc.setAngularDamping(info.angularDamping);
-
-        let rigidBody;
-        let collider = null;
-
         if (g.physicsBackend?.isWorkerMode?.()) {
-            rigidBody = g.physicsBackend.registerBody({
+            const t = spec.translation;
+            const rigidBody = g.physicsBackend.registerBody({
                 type: 'dynamic',
-                translation: [pos.x, pos.y, pos.z],
+                translation: [t.x, t.y, t.z],
                 rotation: [0, 0, 0, 1],
                 collider: {
                     type: 'ball',
-                    radius,
-                    density: info.density,
-                    friction: info.friction !== undefined ? info.friction : undefined,
-                    restitution: info.restitution !== undefined ? info.restitution : 0.5,
+                    radius: spec.radius,
+                    density: spec.density,
+                    friction: spec.friction,
+                    restitution: spec.restitution,
                 },
-                gravityScale: info.gravityScale,
-                linearDamping: info.linearDamping,
-                angularDamping: info.angularDamping,
-                canSleep,
-                ccd,
+                gravityScale: spec.gravityScale,
+                linearDamping: spec.linearDamping,
+                angularDamping: spec.angularDamping,
+                canSleep: spec.canSleep,
+                ccd: spec.ccd,
             });
-        } else {
-            rigidBody = g.world.createRigidBody(bodyDesc);
-
-            const colliderDesc = RAPIER.ColliderDesc.ball(radius)
-                .setRestitution(info.restitution !== undefined ? info.restitution : 0.5);
-
-            if (info.density) colliderDesc.setDensity(info.density);
-            if (info.friction !== undefined) colliderDesc.setFriction(info.friction);
-
-            collider = g.world.createCollider(colliderDesc, rigidBody);
+            return { rigidBody, collider: null };
         }
-
-        return { rigidBody, collider };
+        return createMarbleBody(RAPIER, g.world, spec);
     }
 
     /**
@@ -478,25 +445,30 @@ export class MarbleRegistry {
         return leader;
     }
 
+    /**
+     * Respawn the player at its last checkpoint (R). The respawn is a sim
+     * command, applied on the next fixed step (and recorded in a ranked run);
+     * `presentRespawn` shows it.
+     */
     respawnToLastCheckpoint() {
+        if (!this.game.playerMarble) return;
+        this.game.playerCommands.requestRespawn();
+    }
+
+    /**
+     * Present a sim respawn of `marble`: the player's rewind buffer and
+     * abilities reset; a manual respawn also costs 50 points and the combo.
+     * @param {MarbleObject} marble
+     * @param {'fall' | 'manual'} reason
+     */
+    presentRespawn(marble, reason) {
         const g = this.game;
-        if (!g.playerMarble) return;
-        // In a ranked run a manual respawn is a recorded input, applied by RunSim.
-        if (g.rankedRun?.active) {
-            g.rankedRun.requestRespawn();
-            return;
-        }
-
-        const m = g.playerMarble;
-        const respawn = m.respawnPos || m.initialPos;
-        m.rigidBody.setTranslation(respawn, true);
-        m.rigidBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
-        m.rigidBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
-        m.scoredGoals.clear();
-        this.resetPlayerAbilityState();
-
+        if (marble !== g.playerMarble) return;
         g._rewindHead = 0;
         g._rewindCount = 0;
+        this.resetPlayerAbilityState();
+        if (reason !== 'manual') return;
+
         if (g.score > 0) {
             g.score = Math.max(0, g.score - 50);
             if (g.scoreEl) g.scoreEl.textContent = 'Score: ' + g.score;
@@ -541,6 +513,7 @@ export class MarbleRegistry {
 
         g.hasDoubleJumped = false;
         g.jumpCount = 0;
+        g.playerCommands?.cancelJumpCharge();
         g.isChargingJump = false;
         g.jumpCharge = 0;
         g.isChargingStomp = false;
@@ -554,12 +527,13 @@ export class MarbleRegistry {
     resetMarbles() {
         const g = this.game;
         audio.stopAllRolling();
+        // Goals, checkpoints and finish start over in the level's sim too.
+        g.sim?.resetProgress();
 
         for (const m of g.marbles) {
             m.rigidBody.setTranslation(m.initialPos, true);
             m.rigidBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
             m.rigidBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
-            m.scoredGoals.clear();
             m.respawnPos = { ...m.initialPos };
 
             m.sizeState = 0;

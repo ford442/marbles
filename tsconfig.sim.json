@@ -1,0 +1,17 @@
+{
+    // src/sim/ is the deterministic simulation the browser, the physics worker,
+    // the relay host, the verifier and the level tools all run. Checking it
+    // alone, with the ECMAScript library only (no DOM, WebWorker, WebGPU or
+    // Node types), makes a DOM / Filament / timer dependency a compile error.
+    // ESLint (`.eslintrc.cjs`, the src/sim override) also bans imports from
+    // outside src/sim/ and wall-clock / Math.random / engine-dependent Math.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "lib": ["ES2022"],
+        "types": [],
+        "allowJs": false,
+        "tsBuildInfoFile": "node_modules/.cache/tsconfig.sim.tsbuildinfo"
+    },
+    "include": ["src/sim/**/*.ts"],
+    "exclude": []
+}

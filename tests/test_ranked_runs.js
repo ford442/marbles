@@ -7,13 +7,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { mapToRuntimeLevel } from '../src/levels/map-normalize.js';
 import { marblesInfo } from '../src/marbles_data.js';
-import { YAW_UNITS, yawSinCos, yawUnitsFromRadians, wrapYawUnits } from '../src/game/ranked/det-trig.ts';
+import { YAW_UNITS, yawSinCos, yawUnitsFromRadians, wrapYawUnits } from '../src/sim/det-trig.ts';
 import {
     InputTrackRecorder, decodeInputTrack, decodeInputTrackString, encodeInputTrack, encodeInputTrackString,
     trackFromSolution, trackSteps, trimTrack, JUMP_CHARGE_STEPS, KEY_FORWARD, KEY_LEFT, NO_INPUT,
 } from '../src/game/ranked/input-track.ts';
-import { buildRunWorld, worldFingerprint } from '../src/game/ranked/run-world.ts';
-import { RunSim } from '../src/game/ranked/run-sim.ts';
+import { buildRunWorld, createRunSim, worldFingerprint } from '../src/game/ranked/run-world.ts';
 import { canonicalJson, mapHash } from '../src/game/ranked/map-hash.ts';
 import { decodeReplayString } from '../src/game/systems/replay-codec.ts';
 import { verifyRun } from '../server/verify-run.ts';
@@ -128,13 +127,13 @@ const tutorialLevel = mapToRuntimeLevel(tutorial, 'json');
 }
 
 // ── Live recording → server verification ─────────────────────────────────────
-/** Play the tutorial solution through RunSim the way ranked-run.ts does, recording each step. */
+/** Play the tutorial solution through the run sim the way ranked-run.ts does, recording each step. */
 async function recordTutorialRun(marble = REF) {
     const world = await buildRunWorld(tutorialLevel, marble);
-    const sim = new RunSim(world.host, world.marble, tutorialLevel);
+    const sim = createRunSim(world, tutorialLevel);
     const rec = new InputTrackRecorder(marble.id, world.worldHash);
     for (const input of trackSteps(trackFromSolution(tutorial.solution.inputs, marble.id, world.worldHash))) {
-        sim.step(input);
+        sim.step([input]);
         rec.push(input);
         if (sim.done) break;
     }
@@ -212,11 +211,11 @@ async function recordTutorialRun(marble = REF) {
     const results = {};
     for (const kernels of [JS_SIM_KERNELS, wasm]) {
         const world = await buildRunWorld(level, REF, kernels);
-        const sim = new RunSim(world.host, world.marble, level);
+        const sim = createRunSim(world, level);
         const rec = new InputTrackRecorder(REF.id, world.worldHash, kernels.backend);
         for (let i = 0; i < 1200 && !sim.done; i++) {
             const input = { keys: KEY_FORWARD, yaw: 0, jump: -1, respawn: false };
-            sim.step(input);
+            sim.step([input]);
             rec.push(input);
         }
         assert.ok(sim.finished, `[${kernels.backend}] the kernel course finishes`);

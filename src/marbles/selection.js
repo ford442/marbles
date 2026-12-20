@@ -20,16 +20,9 @@ export const MAX_RIVALS = 6;
 /**
  * Spawn slots relative to the level spawn: the player at the origin, rivals
  * in a staggered grid beside and behind it (x across, z along the track).
+ * Defined by the sim (src/sim/spawn.ts `spawnPosition`).
  */
-export const SPAWN_SLOTS = Object.freeze([
-    { x: 0, y: 0, z: 0 },
-    { x: -1.6, y: 0, z: -0.8 },
-    { x: 1.6, y: 0, z: -0.8 },
-    { x: -3.2, y: 0, z: -1.6 },
-    { x: 3.2, y: 0, z: -1.6 },
-    { x: -1.6, y: 0, z: -2.8 },
-    { x: 1.6, y: 0, z: -2.8 },
-]);
+export { SPAWN_SLOTS } from '../sim/spawn.ts';
 
 /**
  * Selectable for this player? Default marbles always are; campaign and

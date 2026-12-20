@@ -4,7 +4,7 @@ import { audio } from '../audio/audio-engine.ts';
 import { quaternionToMat4 } from '../math.ts';
 import { tickLevelBehaviors } from '../game/level-behaviors/index.js';
 import { applyRepelPulse } from './repel-pulse.ts';
-import { applyAcceleration } from '../game/systems/body-impulse.ts';
+import { applyAcceleration } from '../sim/body.ts';
 import { getMarblePhysics, FORCE_BATCH_THRESHOLD, PhysicsBatchBuffers } from '../wasm-bridge.js';
 
 /** Gravity (m/s²) the hover / glider / gravity-powerup lift is tuned against. */

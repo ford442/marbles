@@ -199,7 +199,7 @@ export type MapSchema = {
         max: Vec3;
     };
     /**
-     * Held-key movement: 1 (default) = flat impulse, light marbles accelerate harder; 2 = impulse scaled by mass so every marble accelerates like the reference marble (solutions are unaffected). See src/game/movement-model.js.
+     * Held-key movement: 1 (default) = flat impulse, light marbles accelerate harder; 2 = impulse scaled by mass so every marble accelerates like the reference marble (solutions are unaffected). See src/sim/movement.ts.
      */
     movementModel?: 1 | 2;
     /**

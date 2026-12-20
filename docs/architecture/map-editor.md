@@ -87,7 +87,7 @@ Covers undo/redo, snap helpers, checkpoint sync, schema round-trip for v2 stamps
 
 ## Publishing
 
-A map can only be published with a **solution**: an `m3i1:` ranked input track that finishes it. The server replays that track in the headless sim (the same `buildRunWorld` + `RunSim` the game uses, see [ghost-racing.md](./ghost-racing.md)), so every published map is known to be winnable. The solution is keyed to the map's geometry (`solutionKey`: zones, spawn, goals, checkpoints, movement model); any edit to those makes it stale, while renaming or medal edits don't. The author's solution run is also the first verified entry on the map's leaderboard.
+A map can only be published with a **solution**: an `m3i1:` ranked input track that finishes it. The server replays that track in the headless sim (the same `buildRunWorld` + `createRunSim` the game uses, see [ghost-racing.md](./ghost-racing.md)), so every published map is known to be winnable. The solution is keyed to the map's geometry (`solutionKey`: zones, spawn, goals, checkpoints, movement model); any edit to those makes it stale, while renaming or medal edits don't. The author's solution run is also the first verified entry on the map's leaderboard.
 
 Published maps start `pending` (playable by link, not listed) until a moderator approves them — see [workshop-platform.md](./workshop-platform.md).
 

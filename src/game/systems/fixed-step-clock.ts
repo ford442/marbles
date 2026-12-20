@@ -8,8 +8,10 @@
  * `alpha` is how far the leftover time sits between the last two steps, for
  * render interpolation.
  */
+import { SIM_STEP } from '../../sim/tuning.ts';
 
-export const DEFAULT_FIXED_STEP = 1 / 60;
+/** The sim's fixed step (src/sim/tuning.ts). */
+export const DEFAULT_FIXED_STEP = SIM_STEP;
 export const DEFAULT_MAX_SUBSTEPS = 5;
 /** Longest frame fed to the accumulator (tab switch, breakpoint, GC stall). */
 export const MAX_FRAME_DT = 0.25;

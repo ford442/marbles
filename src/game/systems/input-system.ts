@@ -1,6 +1,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsQueries } from './physics-queries.ts';
 import { findBestLockOnTarget as findBestLockOnTargetPure, type LockOnTarget } from './input-target-lock.ts';
+import { isGrounded as simIsGrounded } from '../../sim/rules.ts';
 import type { CameraState, InputState, PhysicsState } from '../../types/game-state.ts';
 import type { FilamentHandle, FilamentModule } from '../../types/filament.ts';
 
@@ -289,21 +290,14 @@ export class InputSystem {
     }
 
     /**
-     * True when solid ground is within 0.1 of the marble's surface along
-     * gravity. The probe starts at the marble's centre, so it must exclude
-     * the marble's own collider (a solid ray would otherwise hit it at toi 0).
+     * The sim's ground probe (src/sim/rules.ts `isGrounded`: solid ground
+     * within GROUND_PROBE of the marble's surface along gravity) in the game's
+     * world, for the presentation-side checks (tricks, air dash, stomp).
      */
     isGrounded(marble: { rigidBody?: RAPIER.RigidBody; scale?: number } | null | undefined): boolean {
-        const g = this.game;
         if (!marble?.rigidBody) return false;
-        const rb = marble.rigidBody;
         const radius = (marble.scale ?? 0) * 0.5 || 0.5;
-        const gravityDir = rb.gravityScale() < 0 ? 1 : -1;
-        const hit = g.physicsQueries.castRay(rb.translation(), { x: 0, y: gravityDir, z: 0 }, radius + 0.1, {
-            excludeBody: rb,
-            excludeSensors: true,
-        });
-        return hit !== null;
+        return simIsGrounded(this.game.physicsQueries, marble.rigidBody, radius);
     }
 
     getWallContact(

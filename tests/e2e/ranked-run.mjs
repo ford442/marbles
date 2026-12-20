@@ -15,8 +15,7 @@ import fs from 'node:fs';
 import { chromium } from 'playwright';
 import { mapToRuntimeLevel } from '../../src/levels/map-normalize.js';
 import { marblesInfo } from '../../src/marbles_data.js';
-import { buildRunWorld } from '../../src/game/ranked/run-world.ts';
-import { RunSim } from '../../src/game/ranked/run-sim.ts';
+import { buildRunWorld, createRunSim } from '../../src/game/ranked/run-world.ts';
 import { trackFromSolution, trackSteps } from '../../src/game/ranked/input-track.ts';
 import { verifyRun } from '../../server/verify-run.ts';
 
@@ -29,10 +28,10 @@ const manifest = JSON.parse(fs.readFileSync(new URL('../../assets/manifest.json'
 async function scriptedSteps(map) {
     const level = mapToRuntimeLevel(map, 'json');
     const world = await buildRunWorld(level, REF);
-    const sim = new RunSim(world.host, world.marble, level);
+    const sim = createRunSim(world, level);
     const steps = [];
     for (const input of trackSteps(trackFromSolution(map.solution.inputs, REF.id, world.worldHash))) {
-        sim.step(input);
+        sim.step([input]);
         steps.push(input);
         if (sim.done) break;
     }

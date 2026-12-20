@@ -3,7 +3,7 @@
  * the reference marble (classic_red, `REFERENCE_MARBLE`) can finish it, and
  * the tier tables that scale them with difficulty.
  */
-import { JUMP_DV_MAX } from '../../abilities/movement-tuning.js';
+import { JUMP_DV_MAX } from '../../sim/tuning.ts';
 
 export const GRAVITY = 9.81;
 

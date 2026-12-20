@@ -64,8 +64,13 @@ Phase B subsystems (`PhysicsWorld`, `InputSystem`, `MarbleRegistry`, `AbilitySys
 - Domain compute (particle integrate, noise, marble physics) stays outside this module
 - See `docs/GPU_CHORES.md`
 
+**Deterministic sim** (`src/sim/`)
+- One implementation of movement, the ground jump, spawn, respawn, checkpoints and goals: `createSim({ rapier, level, env, players })`, `sim.step(commands)` → events, `sim.hash()`, `sim.snapshot()` / `restore()`
+- The live game (`game.sim`, `game/systems/live-sim.ts`), ranked runs, the verifier, the level harness and the editor autopilot all step it; the player's input is one `SimCommand` per fixed step from `game.playerCommands`; `checkGameLogic` only presents the events
+- No DOM / Filament / wall clock / `Math.random` / engine-dependent `Math`: `tsconfig.sim.json` (part of `npm run typecheck`) and the ESLint `src/sim/**` override enforce it. Level behaviours and abilities move in later phases. See `docs/architecture/sim.md`
+
 **Ranked runs, ghosts & workshop** (`src/game/ranked/`, `server/`, `backend/storage/`)
-- A ranked run (`?ranked=1` or Settings → Cloud) steps a second world built by `buildRunWorld` — the same function `server/ghost-verifier.mjs` uses — through `RunSim.step`; game objects get read-only body proxies so only recorded input moves the marble
+- A ranked run (`?ranked=1` or Settings → Cloud) steps a second world built by `buildRunWorld` — the same function `server/ghost-verifier.mjs` uses — through its own `Sim` (`createRunSim`); game objects get read-only body proxies so only recorded input moves the marble
 - Runs upload an `m3i1:` input track to `POST /v1/marbles/runs`; the server replays it and only verified runs (with server-generated `m3g1:` ghosts) reach leaderboards
 - `?map=workshop:<id>` opens published maps; the editor publishes only with a verified solution; uploads go through a moderation queue
 - See `docs/architecture/ghost-racing.md` and `backend/README.md`
@@ -262,7 +267,7 @@ npm run dev                    # Start dev server with hot reload
 npm run build                  # Production build to dist/
 
 # Types
-npm run typecheck              # Strict tsc over all of src/
+npm run typecheck              # Strict tsc over all of src/, then src/sim/ alone without DOM types (typecheck:sim)
 npm run typecheck:coverage     # Coverage ratchet (scripts/ts-coverage-baseline.json)
 npm run gen:schema-types       # Regenerate src/types/generated/ from assets/schemas/
 npm run test:e2e:actions       # Fire every ability/menu action on a loaded level (dev server on :5173)

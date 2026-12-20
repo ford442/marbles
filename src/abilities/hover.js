@@ -16,7 +16,7 @@
  * painted by `AbilitySystem.tickHudBars` through `HudController`.
  */
 import { audio } from '../audio/audio-engine.ts';
-import { applyAcceleration, applyVelocityChange } from '../game/systems/body-impulse.ts';
+import { applyAcceleration, applyVelocityChange } from '../sim/body.ts';
 
 /** Fraction of the marble's gravity that remains while hovering. */
 export const HOVER_GRAVITY_FACTOR = 0.1;
