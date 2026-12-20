@@ -7,23 +7,39 @@
             <div class="loading-progress-bar"></div>
         </div>
         <div class="loading-percentage">0%</div>
+        <div class="loading-bytes"></div>
         <button id="loading-retry-btn" style="display:none;" onclick="window.location.reload()">🔄 Retry</button>
     </div>
 </div>
 <script>
     // Global loading progress function
-    window.updateLoadingProgress = function(percent, message) {
+    // The bar follows real bytes of the boot files (window.__BOOT__, counted by the
+    // inline tracker in <head>); the step messages only set the status text. Once the
+    // init steps pass 95% any boot file that was never requested on this path no
+    // longer holds the bar back, and 100% always completes it.
+    var bytePercent = null;
+    var stepPercent = 0;
+    function paint() {
         const loading = document.getElementById('loading');
         const progressBar = loading?.querySelector('.loading-progress-bar');
         const percentage = loading?.querySelector('.loading-percentage');
+        let shown = bytePercent === null ? stepPercent : Math.min(bytePercent, 99);
+        if (stepPercent >= 95) shown = Math.max(shown, stepPercent);
+        if (progressBar) progressBar.style.width = shown + '%';
+        if (percentage) percentage.textContent = Math.round(shown) + '%';
+    }
+    window.updateLoadingBytes = function(loaded, total) {
+        if (!total) return;
+        bytePercent = (loaded / total) * 100;
+        const bytes = document.querySelector('#loading .loading-bytes');
+        if (bytes) bytes.textContent = (loaded / 1e6).toFixed(1) + ' / ' + (total / 1e6).toFixed(1) + ' MB';
+        paint();
+    };
+    window.updateLoadingProgress = function(percent, message) {
+        const loading = document.getElementById('loading');
         const status = loading?.querySelector('.loading-status');
-        
-        if (progressBar) {
-            progressBar.style.width = percent + '%';
-        }
-        if (percentage) {
-            percentage.textContent = Math.round(percent) + '%';
-        }
+        stepPercent = percent;
+        paint();
         if (status && message) {
             status.textContent = message;
             status.style.color = '#e94560';
@@ -32,6 +48,7 @@
             }, 300);
         }
     };
+    if (window.__bootBytes) window.updateLoadingBytes(window.__bootBytes.loaded, window.__bootBytes.total);
 
     window.hideLoadingScreen = function() {
         const loading = document.getElementById('loading');

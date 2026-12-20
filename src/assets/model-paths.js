@@ -4,6 +4,8 @@
  * Paths are relative to the assets/ directory (AssetRegistry convention).
  */
 
+import { hashedAssetPath } from './asset-hash.ts';
+
 /**
  * @param {string | undefined | null} modelRef
  * @returns {string | null}
@@ -22,7 +24,7 @@ export function resolveAssetModelPath(modelRef) {
     const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '';
     const normalizedBase = base ? (base.endsWith('/') ? base : `${base}/`) : '';
     const normalized = modelRef.replace(/^\.?\/?(assets\/)?/, '');
-    return `${normalizedBase}assets/${normalized}`;
+    return `${normalizedBase}assets/${hashedAssetPath(normalized)}`;
 }
 
 /**

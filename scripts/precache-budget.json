@@ -1,0 +1,18 @@
+{
+  "description": "What a first visit makes the service worker download (decimal KB, uncompressed). Measured on 5b340f9 before tiering: 298 files, 24.8 MB, 14.5 MB of JS. dist/precache-report.json is written by scripts/pwa/vite-plugin-marbles-pwa.mjs from the exact list handed to Workbox. Level packs and the editor are never precached.",
+  "shellMaxKB": 10000,
+  "shellJsMaxKB": 1700,
+  "shellMaxFiles": 140,
+  "packMaxKB": 3000,
+  "commonMaxKB": 400,
+  "forbiddenInPrecache": [
+    { "pattern": "^assets/maps/", "reason": "maps belong to chapter packs" },
+    { "pattern": "^assets/environments/(?!default\\.)", "reason": "non-default environments belong to chapter packs" },
+    { "pattern": "^assets/tracks/", "reason": "track models belong to chapter packs" },
+    { "pattern": "^assets/schemas/", "reason": "schemas are editor-only" },
+    { "pattern": "^wasm/mesh_tools\\.", "reason": "author-time mesh tools" },
+    { "pattern": "^assets/autopilot-", "reason": "editor autopilot worker" },
+    { "pattern": "^version\\.json$", "reason": "must always reflect the live deploy" },
+    { "pattern": "\\.mat$", "reason": "matc inputs are not loaded at runtime" }
+  ]
+}

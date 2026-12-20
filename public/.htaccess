@@ -1,0 +1,20 @@
+# Apache hosts. Netlify / Cloudflare Pages use public/_headers; nginx: docs/mobile-pwa.md.
+# COOP + COEP make the page cross-origin isolated (SharedArrayBuffer for the physics worker);
+# the deploy workflow fails when they are missing (scripts/verify-deploy.mjs).
+<IfModule mod_headers.c>
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set Cross-Origin-Embedder-Policy "require-corp"
+  # Everything under assets/ carries a content hash in its name.
+  <If "%{REQUEST_URI} =~ m#/assets/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+  <FilesMatch "^(index\.html|sw\.js|packs\.json|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "^version\.json$">
+    Header set Cache-Control "no-store"
+  </FilesMatch>
+</IfModule>
+<IfModule mod_mime.c>
+  AddType application/wasm .wasm
+</IfModule>

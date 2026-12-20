@@ -1,0 +1,87 @@
+name: Deploy
+
+# Deploys main after "Marbles CI" went green on it. Credentials live in the
+# `production` GitHub Environment (Settings → Environments), not in the repo:
+#   secret   DEPLOY_TOKEN   token for the storage service used by deploy.py
+#   variable DEPLOY_URL     public URL of the site, e.g. https://example.com/marbles/
+#   variable DEPLOY_TARGET  (optional) deploy.py target site, default "test"
+# Add required reviewers on the environment to gate production.
+
+on:
+  workflow_run:
+    workflows: ['Marbles CI']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build, upload, verify
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    environment:
+      name: production
+      url: ${{ vars.DEPLOY_URL }}
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Checkout the commit CI approved
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      # A newer green commit supersedes this one; deploy only the tip of main.
+      - name: Still the tip of main?
+        run: |
+          git fetch --depth=1 origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$COMMIT" ]; then
+            echo "::notice::$COMMIT is no longer the tip of main; a newer run will deploy."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Setup Node.js
+        if: env.SKIP != '1'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        if: env.SKIP != '1'
+        run: npm ci
+
+      # Committed WASM binaries are what CI verified; the web build does not recompile them.
+      - name: Build (writes dist/version.json with the commit)
+        if: env.SKIP != '1'
+        run: BUNDLE_STATS=1 npx vite build
+        env:
+          MARBLES_COMMIT: ${{ env.COMMIT }}
+
+      - name: Bundle and precache budgets
+        if: env.SKIP != '1'
+        run: |
+          npm run check:bundle
+          npm run check:precache
+
+      - name: Upload dist/
+        if: env.SKIP != '1'
+        run: |
+          python3 -m pip install --quiet requests
+          python3 deploy.py
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          DEPLOY_TARGET: ${{ vars.DEPLOY_TARGET || 'test' }}
+
+      # The physics worker needs SharedArrayBuffer, i.e. COOP/COEP on the host.
+      - name: Verify the live site (commit, COOP/COEP)
+        if: env.SKIP != '1'
+        run: node scripts/verify-deploy.mjs "${{ vars.DEPLOY_URL }}" "$COMMIT" --timeout=180

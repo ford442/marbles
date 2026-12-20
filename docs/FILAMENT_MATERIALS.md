@@ -27,7 +27,7 @@ To ship a new material: add `{ "source": ..., "output": ... }` to `materials` in
 
 1. In `scripts/filament.json` set `version`, `materialVersion` (the minor number) and the three archive checksums.
 2. `npm run vendor:filament`, then `npm run build:materials`.
-3. Bump `CACHE_VERSION` in `public/sw.js` so installed clients switch runtime and materials together.
+3. Nothing to bump: the shell precache is revisioned, so a changed `filament.js`/`filament.wasm`/`baked_color.filmat` is replaced together in one service-worker update (`docs/mobile-pwa.md`).
 4. `npm test`, then the browser checks (`npm run test:e2e:smoke`, `npm run test:e2e:actions`).
 
 The npm `filament` package stopped at 1.53.4, which is why the runtime is vendored from the GitHub release instead of installed.

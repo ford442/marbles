@@ -1,3 +1,5 @@
+import type { Workbox } from 'workbox-window';
+
 const LEADERBOARD_SYNC_TAG = 'leaderboard-refresh';
 
 /** Periodic Background Sync (Chromium; not in the DOM lib typings). */
@@ -35,23 +37,47 @@ function listenForCloudFlushRequests(): void {
     });
 }
 
+type UpdateListener = () => void;
+
+let workbox: Workbox | null = null;
+let updateWaiting = false;
+const updateListeners = new Set<UpdateListener>();
+
+/** Called when a new build finished installing and waits for the player to accept it. */
+export function onUpdateReady(listener: UpdateListener): () => void {
+    updateListeners.add(listener);
+    if (updateWaiting) listener();
+    return () => { updateListeners.delete(listener); };
+}
+
+/** Activate the waiting build and reload once it controls the page. */
+export function applyUpdate(): void {
+    if (!workbox) return;
+    workbox.addEventListener('controlling', () => window.location.reload());
+    workbox.messageSkipWaiting();
+}
+
+/** Ask the browser to look for a new service worker now. */
+export async function checkForUpdate(): Promise<void> {
+    await workbox?.update();
+}
+
 /**
- * Register the PWA service worker when supported.
- * COOP/COEP must be set by the host (see vite.config.js / production server).
+ * Register the PWA service worker (production builds only: dev has none).
+ * COOP/COEP must be set by the host (see vite.config.js / scripts/verify-deploy.mjs).
  */
 export function registerServiceWorker(): void {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-        return;
-    }
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (!import.meta.env?.PROD) return;
 
-    const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/marbles/';
+    const base = import.meta.env?.BASE_URL || '/marbles/';
     const normalizedBase = base.endsWith('/') ? base : `${base}/`;
     const swPath = `${normalizedBase}sw.js`;
     const expectedScope = `${window.location.origin}${normalizedBase}`;
 
     listenForCloudFlushRequests();
 
-    window.addEventListener('load', () => {
+    const start = () => {
         // Unregister any stale service workers registered outside our scope
         // (e.g. old root-scope SW from a previous deployment at /), then register
         // the current SW once cleanup has settled.
@@ -60,12 +86,24 @@ export function registerServiceWorker(): void {
                 .filter((reg) => reg.scope !== expectedScope)
                 .map((reg) => reg.unregister().catch(() => {}));
             return Promise.allSettled(cleanups);
-        }).catch(() => {}).then(() => {
-            navigator.serviceWorker.register(swPath, { scope: normalizedBase }).then((registration) => {
-                void registerPeriodicLeaderboardSync(registration);
+        }).catch(() => {}).then(() => import('workbox-window')).then(({ Workbox: WorkboxCtor }) => {
+            const wb = new WorkboxCtor(swPath, { scope: normalizedBase });
+            workbox = wb;
+            // A first install activates at once; a waiting worker is always an update.
+            wb.addEventListener('waiting', () => {
+                updateWaiting = true;
+                updateListeners.forEach((listener) => listener());
+            });
+            wb.register().then((registration) => {
+                if (registration) void registerPeriodicLeaderboardSync(registration);
             }).catch((err) => {
                 console.warn('[PWA] Service worker registration failed:', err);
             });
+        }).catch((err) => {
+            console.warn('[PWA] Service worker setup failed:', err);
         });
-    });
+    };
+    // main.js awaits before this runs, so `load` may already have fired.
+    if (document.readyState === 'complete') start();
+    else window.addEventListener('load', start, { once: true });
 }

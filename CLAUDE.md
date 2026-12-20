@@ -81,6 +81,11 @@ Phase B subsystems (`PhysicsWorld`, `InputSystem`, `MarbleRegistry`, `AbilitySys
 - Editor "Generate section" stamps a segment chain between two selected anchors (`procgen/section.ts`)
 - See `docs/architecture/procgen.md`
 
+**Offline, caching & deploy** (`sw/`, `scripts/pwa/`, `src/pwa/`, `.github/workflows/deploy.yml`)
+- `vite-plugin-pwa` (Workbox `injectManifest`) precaches only the **shell** tier; **chapter packs** (maps, environments, tracks + shared lazy chunks) are cached on first play or from Settings → Offline; the **editor** is never precached. Tiers: `scripts/pwa/tiers.mjs`; `npm run check:precache` is the CI budget (`scripts/precache-budget.json`)
+- Every file under `assets/` is emitted with a content hash (`assets/maps/x.<hash8>.json`): fetch them through `resolveAssetUrl` / `resolveAssetModelPath`, never by hand-built `assets/…` URLs. No `CACHE_VERSION` to bump: updates clean up after themselves
+- `dist/version.json` (commit SHA) is shown in Settings → Offline; deploys go through `deploy.yml` and `scripts/verify-deploy.mjs` (COOP/COEP on the live host). See `docs/mobile-pwa.md`
+
 **Zones & Initialization**
 - `zone-setup/` - Zone loading and setup
 - `zones/` - Individual zone implementations (50+ levels)

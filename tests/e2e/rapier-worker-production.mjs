@@ -15,10 +15,11 @@ try {
     const page = await browser.newPage({ serviceWorkers: 'block' });
     await page.goto(base.href);
     const result = await page.evaluate(async (baseUrl) => {
-        const [manifest, map] = await Promise.all([
-            fetch(new URL('precache-manifest.json', baseUrl)).then((r) => r.json()),
-            fetch(new URL('assets/maps/tutorial.json', baseUrl)).then((r) => r.json()),
-        ]);
+        // packs.json `all` lists every file of the build (runtime assets carry content hashes).
+        const { all } = await fetch(new URL('packs.json', baseUrl)).then((r) => r.json());
+        const manifest = all.map((p) => new URL(p, baseUrl).href);
+        const mapUrl = manifest.find((url) => /\/assets\/maps\/tutorial\.[0-9a-f]{8}\.json$/.test(url));
+        const map = await fetch(mapUrl).then((r) => r.json());
         const workerUrl = manifest.find((url) => /\/autopilot-worker-[^/]+\.js$/.test(url));
         if (!workerUrl) throw new Error('Production autopilot worker not found');
         return new Promise((resolve, reject) => {
@@ -51,7 +52,8 @@ try {
         return route.abort();
     });
     const failures = await page.evaluate(async (baseUrl) => {
-        const manifest = await fetch(new URL('precache-manifest.json', baseUrl)).then((r) => r.json());
+        const { all } = await fetch(new URL('packs.json', baseUrl)).then((r) => r.json());
+        const manifest = all.map((p) => new URL(p, baseUrl).href);
         const run = (pattern, message) => new Promise((resolve, reject) => {
             const url = manifest.find((entry) => pattern.test(entry));
             if (!url) return reject(new Error('Production worker not found'));

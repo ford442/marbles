@@ -26,6 +26,7 @@ import { FixedStepClock } from './game/systems/fixed-step-clock.ts';
 import { PlayerCommandSource } from './game/input/player-commands.ts';
 import { createRuntime } from './game/create-runtime.ts';
 import { registerServiceWorker } from './pwa/register-sw.ts';
+import { initUpdatePrompt } from './pwa/update-prompt.ts';
 import { initInstallPrompt } from './pwa/install-prompt.js';
 import { importSharedWorkshopLevel } from './pwa/share-target.ts';
 import { applyLaunchShortcut } from './pwa/shortcuts.ts';
@@ -157,6 +158,9 @@ forwardMethods(MarblesGame, 'renderPipeline', RENDER_PIPELINE_METHODS);
 forwardSliceMethods(MarblesGame, GAME_SLICES);
 
 registerServiceWorker();
+initUpdatePrompt();
+// Settings → Offline (packs, version): its own chunk, off the boot path.
+void import('./pwa/offline-panel.ts').then((m) => m.initOfflinePanel());
 initInstallPrompt();
 
 const game = /** @type {MarblesGameHost} */ (/** @type {unknown} */ (new MarblesGame()));

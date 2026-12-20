@@ -1,78 +1,9 @@
 import { defineConfig } from 'vite';
 import { visualizer } from 'rollup-plugin-visualizer';
-import fs from 'node:fs';
 import path from 'node:path';
 import wasm from 'vite-plugin-wasm';
-
-function copyDirSync(src, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const srcPath = path.join(src, entry.name);
-    const destPath = path.join(dest, entry.name);
-    if (entry.isDirectory()) {
-      copyDirSync(srcPath, destPath);
-    } else {
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
-}
-
-function walkFilesSync(dir, base = dir, out = []) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walkFilesSync(full, base, out);
-    } else {
-      out.push(path.relative(base, full).split(path.sep).join('/'));
-    }
-  }
-  return out;
-}
-
-// Extensions the service worker should pre-cache on install so the game (WASM
-// physics/renderer, track/marble models, materials, skyboxes, level/asset
-// definitions) works fully offline after a single visit.
-const PRECACHE_EXTENSIONS = new Set([
-  '.wasm', '.glb', '.gltf', '.filmat', '.filament', '.mat',
-  '.ktx', '.ktx2', '.js', '.css', '.json',
-]);
-const PRECACHE_ALWAYS = new Set(['index.html', 'manifest.webmanifest', 'icon.svg']);
-// Author-time only (the editor's collider bake loads it on demand): players
-// never need it, so the service worker doesn't download it on install.
-const PRECACHE_SKIP = new Set(['wasm/mesh_tools.js', 'wasm/mesh_tools.wasm']);
-
-function copyAssetsPlugin() {
-  return {
-    name: 'copy-game-assets',
-    closeBundle() {
-      const srcDir = path.resolve('assets');
-      const distDir = path.resolve('dist');
-      const distAssetsDir = path.resolve('dist/assets');
-      if (fs.existsSync(srcDir)) {
-        copyDirSync(srcDir, distAssetsDir);
-        const manifestSrc = path.join(srcDir, 'manifest.json');
-        const manifestDist = path.resolve('dist/manifest.json');
-        if (fs.existsSync(manifestSrc)) {
-          fs.copyFileSync(manifestSrc, manifestDist);
-        }
-      }
-
-      if (!fs.existsSync(distDir)) return;
-      const base = process.env.VITE_BASE_PATH || '/marbles/';
-      const normalizedBase = base.endsWith('/') ? base : `${base}/`;
-
-      const relFiles = walkFilesSync(distDir).filter((rel) => (
-        PRECACHE_ALWAYS.has(rel) || (PRECACHE_EXTENSIONS.has(path.extname(rel)) && !PRECACHE_SKIP.has(rel))
-      ));
-      const urls = [...new Set(relFiles.map((rel) => `${normalizedBase}${rel}`))].sort();
-      fs.writeFileSync(
-        path.join(distDir, 'precache-manifest.json'),
-        JSON.stringify(urls, null, 2)
-      );
-      console.log(`[precache] Wrote ${urls.length} entries to dist/precache-manifest.json`);
-    }
-  };
-}
+import { VitePWA } from 'vite-plugin-pwa';
+import { marblesPwaPlugin, computeAssetHashes, resolveCommit, shellManifestTransform } from './scripts/pwa/vite-plugin-marbles-pwa.mjs';
 
 // Emit the built entry/CSS URLs in index.html relative to the document so the
 // page survives being served from a different prefix or run through a deploy
@@ -97,8 +28,23 @@ const CROSS_ORIGIN_ISOLATION_HEADERS = {
   'Cross-Origin-Opener-Policy': 'same-origin',
 };
 
-export default defineConfig({
-  base: process.env.VITE_BASE_PATH || '/marbles/',
+const BASE = process.env.VITE_BASE_PATH || '/marbles/';
+const ASSETS_DIR = path.resolve('assets');
+const OUT_DIR = path.resolve('dist');
+
+export default defineConfig(({ command }) => {
+const isBuild = command === 'build';
+// Production: every file under assets/ is emitted under a content-hashed name
+// (immutable cache) and src/assets/asset-hash.ts maps logical → hashed paths.
+// Dev serves assets/ unhashed, so the table is empty there.
+const assetHashes = isBuild ? computeAssetHashes(ASSETS_DIR) : {};
+const commit = isBuild ? resolveCommit() : 'dev';
+return {
+  base: BASE,
+  define: {
+    __ASSET_HASHES__: JSON.stringify(assetHashes),
+    __BUILD_COMMIT__: JSON.stringify(commit),
+  },
   // Module workers: the editor's autopilot check builds levels, which loads
   // factory zones through dynamic import() (needs code-splitting, not iife).
   worker: {
@@ -132,7 +78,28 @@ export default defineConfig({
 assetsInclude: ['**/*.wasm', '**/*.filmat', '**/*.glb', '**/*.gltf', '**/*.wgsl'],
   plugins: [
     wasm(),
-    copyAssetsPlugin(),
+    ...(isBuild ? [
+      marblesPwaPlugin({ assetsDir: ASSETS_DIR, hashes: assetHashes, base: BASE, commit }),
+      // Workbox injectManifest: sw/sw.js gets the revisioned shell precache
+      // (tiers in scripts/pwa/tiers.mjs). Registration lives in src/pwa/register-sw.ts.
+      VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'sw',
+        filename: 'sw.js',
+        injectRegister: false,
+        manifest: false,
+        registerType: 'prompt',
+        devOptions: { enabled: false },
+        injectManifest: {
+          globPatterns: ['**/*'],
+          globIgnores: ['**/*.map', 'sw.js'],
+          maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
+          // Hashed names already identify the content: no ?__WB_REVISION__ and no revision.
+          dontCacheBustURLsMatching: /^assets\//,
+          manifestTransforms: [shellManifestTransform(OUT_DIR)],
+        },
+      }),
+    ] : []),
     relativeHtmlAssetsPlugin(),
     // BUNDLE_STATS=1 npx vite build → dist/bundle-stats.json (module → chunk map)
     // consumed by scripts/check-bundle-budget.mjs; BUNDLE_STATS=html for a treemap.
@@ -157,4 +124,5 @@ assetsInclude: ['**/*.wasm', '**/*.filmat', '**/*.glb', '**/*.gltf', '**/*.wgsl'
       },
     }
   }
+};
 });
